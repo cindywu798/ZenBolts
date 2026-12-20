@@ -1,0 +1,1288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ZenBolts · Interactive Physics Preview</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    :root {
+      --background: #F4ECE0;
+      --card: #FCF9F4;
+      --foreground: #2B231C;
+      --muted-foreground: #756657;
+      --border: #D9C9B4;
+    }
+    canvas { touch-action: none; user-select: none; -webkit-user-select: none; }
+    .board-shadow { box-shadow: 0 18px 40px -12px rgba(24, 16, 10, 0.36); }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased p-0 m-0">
+  <div id="app" class="max-w-5xl mx-auto px-3 sm:px-6 py-4 space-y-4 min-w-0">
+
+    <!-- Top Studio Header -->
+    <header class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[var(--border)]">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0" style="background:linear-gradient(135deg,#D4B484,#B68652);border:2px solid #5B3C24;">
+          <div class="w-5 h-5 rounded-full" style="background:radial-gradient(circle at 35% 35%,#F7DE8D,#C6953A,#6B4B19);border:1.5px solid #4A3310;"></div>
+        </div>
+        <div class="min-w-0">
+          <h1 class="text-base sm:text-lg font-bold tracking-wider truncate" style="font-family:Georgia,serif;">ZENBOLTS</h1>
+          <p class="text-xs text-[var(--muted-foreground)] truncate">Hinoki Wood &amp; Lacquer Physics Puzzle · iPhone &amp; iPad</p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2 text-xs">
+        <div class="inline-flex rounded-lg border border-[var(--border)] bg-[var(--card)] p-0.5">
+          <button id="btnLayoutPhone" class="px-2.5 py-1 rounded-md font-semibold transition">iPhone</button>
+          <button id="btnLayoutPad" class="px-2.5 py-1 rounded-md font-semibold transition">iPad Workbench</button>
+        </div>
+        <select id="themeSelect" class="rounded-lg border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] px-2.5 py-1.5 font-medium">
+          <option value="hinokiStudio">Hinoki Studio</option>
+          <option value="kyotoCedar">Kyoto Cedar</option>
+          <option value="midnightUrushi">Midnight Urushi</option>
+        </select>
+        <button id="btnSound" class="px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] font-medium">SFX: On</button>
+      </div>
+    </header>
+
+    <!-- Level & Chapter Selector Strip -->
+    <div class="flex flex-wrap items-center justify-between gap-2 bg-[var(--card)] border border-[var(--border)] rounded-xl p-2.5">
+      <div class="flex items-center gap-2 flex-wrap min-w-0">
+        <span class="text-xs font-semibold text-[var(--muted-foreground)] px-1">Level:</span>
+        <select id="levelSelect" class="rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] text-xs font-semibold px-2.5 py-1.5 max-w-full"></select>
+        <button id="btnDaily" class="text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-[var(--border)] hover:opacity-85 transition" style="background:rgba(92,125,87,0.16);color:#4E7348;">Daily Zen</button>
+      </div>
+      <div class="flex items-center gap-2 text-xs">
+        <button id="btnRestart" class="px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] font-semibold hover:opacity-80">Restart</button>
+        <span id="coinPill" class="px-2.5 py-1.5 rounded-lg font-bold tabular-nums" style="background:rgba(209,158,61,0.16);color:#B88424;">120 Coins</span>
+      </div>
+    </div>
+
+    <!-- Main Workbench Container (adapts between iPhone Portrait & iPad Landscape!) -->
+    <div id="workbench" class="flex flex-col items-center gap-4">
+
+      <!-- Canvas Pegboard Stage -->
+      <div id="stageWrap" class="relative flex justify-center w-full max-w-[400px]">
+        <canvas id="boardCanvas" width="360" height="480" class="w-full h-auto rounded-3xl board-shadow cursor-pointer"></canvas>
+
+        <!-- Victory Overlay -->
+        <div id="victoryOverlay" class="hidden absolute inset-0 rounded-3xl flex items-center justify-center p-5" style="background:rgba(20,14,10,0.58);backdrop-filter:blur(3px);">
+          <div class="w-full max-w-[300px] rounded-2xl p-5 text-center space-y-3 border" style="background:#FAF5EC;border-color:#D1A046;color:#2C241D;">
+            <div class="inline-block px-3 py-0.5 rounded text-xs font-black tracking-widest" style="color:#BF402E;border:2px solid #BF402E;font-family:Georgia,serif;">CLEARED</div>
+            <h2 id="winTitle" class="text-xl font-bold" style="font-family:Georgia,serif;">First Unwind</h2>
+            <div id="winStars" class="text-2xl tracking-widest" style="color:#D19E3D;">★★★</div>
+            <div class="grid grid-cols-3 gap-2 rounded-xl py-2 px-2 text-xs" style="background:#EFE6D7;">
+              <div><div id="winMoves" class="font-bold text-sm tabular-nums">4</div><div class="opacity-70">Moves</div></div>
+              <div><div id="winTime" class="font-bold text-sm tabular-nums">0:12</div><div class="opacity-70">Time</div></div>
+              <div><div id="winCoins" class="font-bold text-sm tabular-nums">+55</div><div class="opacity-70">Coins</div></div>
+            </div>
+            <div class="flex gap-2 pt-1">
+              <button id="btnWinReplay" class="flex-1 py-2 rounded-xl text-xs font-bold border" style="border-color:#C7B39B;background:#FFF;">Replay</button>
+              <button id="btnWinNext" class="flex-1 py-2 rounded-xl text-xs font-bold text-white" style="background:#BF402E;">Next Level →</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Inspector / HUD + Booster Dock -->
+      <div id="inspectorPanel" class="w-full max-w-[400px] space-y-3">
+        <!-- Level Metadata & Live Metrics Card -->
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3.5 space-y-2.5">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <div class="flex items-center gap-2">
+                <span id="hudBadge" class="text-xs font-bold px-2 py-0.5 rounded-full text-white" style="background:#BF402E;">Level 1</span>
+                <span id="hudChapter" class="text-xs font-medium text-[var(--muted-foreground)]">Ch. I · Hinoki Courtyard</span>
+              </div>
+              <h2 id="hudTitle" class="text-base font-bold mt-1" style="font-family:Georgia,serif;">First Unwind</h2>
+            </div>
+            <div id="hudMechanics" class="flex items-center gap-1.5 text-xs shrink-0"></div>
+          </div>
+          <p id="hudSubtitle" class="text-xs text-[var(--muted-foreground)] leading-relaxed"></p>
+          <div class="grid grid-cols-3 gap-2 pt-2 border-t border-[var(--border)] text-center">
+            <div>
+              <div id="statPlanks" class="text-sm font-bold tabular-nums">2/2</div>
+              <div class="text-xs text-[var(--muted-foreground)]">Planks Left</div>
+            </div>
+            <div>
+              <div id="statMoves" class="text-sm font-bold tabular-nums">0</div>
+              <div class="text-xs text-[var(--muted-foreground)]">Moves</div>
+            </div>
+            <div>
+              <div id="statTime" class="text-sm font-bold tabular-nums">0:00</div>
+              <div class="text-xs text-[var(--muted-foreground)]">Time</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Status / Active Mode Coachmark -->
+        <div id="statusBanner" class="rounded-xl px-3.5 py-2.5 text-xs font-semibold flex items-center justify-between gap-2 border border-[var(--border)] bg-[var(--card)]">
+          <span id="statusText">Tap a brass bolt to unscrew it, then tap an open wooden socket.</span>
+          <button id="btnCancelMode" class="hidden px-2.5 py-1 rounded-lg text-xs font-bold text-white shrink-0" style="background:rgba(0,0,0,0.3);">Cancel</button>
+        </div>
+
+        <!-- 4 Lacquered Boosters -->
+        <div id="boosterGrid" class="grid grid-cols-4 gap-2">
+          <button data-tool="undo" class="booster-btn bg-[var(--card)] border border-[var(--border)] rounded-xl py-2.5 px-1.5 text-center transition hover:opacity-90">
+            <div class="text-sm font-bold">↺ <span class="count text-xs px-1.5 py-0.5 rounded-full text-white" style="background:#BF402E;">6</span></div>
+            <div class="text-xs font-semibold mt-1">Undo</div>
+          </button>
+          <button data-tool="drill" class="booster-btn bg-[var(--card)] border border-[var(--border)] rounded-xl py-2.5 px-1.5 text-center transition hover:opacity-90">
+            <div class="text-sm font-bold">◎ <span class="count text-xs px-1.5 py-0.5 rounded-full text-white" style="background:#BF402E;">3</span></div>
+            <div class="text-xs font-semibold mt-1">Drill</div>
+          </button>
+          <button data-tool="extract" class="booster-btn bg-[var(--card)] border border-[var(--border)] rounded-xl py-2.5 px-1.5 text-center transition hover:opacity-90">
+            <div class="text-sm font-bold">✂ <span class="count text-xs px-1.5 py-0.5 rounded-full text-white" style="background:#BF402E;">3</span></div>
+            <div class="text-xs font-semibold mt-1">Extract</div>
+          </button>
+          <button data-tool="hint" class="booster-btn bg-[var(--card)] border border-[var(--border)] rounded-xl py-2.5 px-1.5 text-center transition hover:opacity-90">
+            <div class="text-sm font-bold">✦ <span class="count text-xs px-1.5 py-0.5 rounded-full text-white" style="background:#BF402E;">5</span></div>
+            <div class="text-xs font-semibold mt-1">Hint</div>
+          </button>
+        </div>
+
+        <!-- Compact Legend -->
+        <div class="flex flex-wrap gap-x-3 gap-y-1 text-xs text-[var(--muted-foreground)] px-1">
+          <span>🔑 Drop key plank → unlock socket</span>
+          <span>🛡 Kurogane iron → heavy &amp; drill-proof</span>
+          <span>❄ Frosted bolt → drop planks to thaw</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+(() => {
+  // ===== Procedural Japanese Wood & Chime Web Audio =====
+  const AudioFX = (() => {
+    let ctx = null;
+    let enabled = true;
+    const scale = [587.33, 659.25, 783.99, 880.0, 987.77, 1174.66];
+    function ensure() {
+      if (!enabled) return null;
+      if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+      if (ctx.state === 'suspended') ctx.resume();
+      return ctx;
+    }
+    function tone(f1, f2, dur, vol = 0.14, type = 'sine') {
+      const c = ensure(); if (!c) return;
+      const now = c.currentTime;
+      const osc = c.createOscillator();
+      const g = c.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(f1, now);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(40, f2), now + dur);
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(vol, now + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0008, now + dur);
+      osc.connect(g); g.connect(c.destination);
+      osc.start(now); osc.stop(now + dur + 0.02);
+    }
+    return {
+      get enabled() { return enabled; },
+      set enabled(v) { enabled = v; },
+      unscrew() { tone(430, 820, 0.08, 0.12, 'triangle'); },
+      screwIn() { tone(620, 260, 0.09, 0.16, 'sine'); },
+      blocked() { tone(185, 110, 0.08, 0.16, 'triangle'); },
+      drill() { tone(260, 680, 0.17, 0.14, 'sawtooth'); },
+      extract() { tone(950, 440, 0.11, 0.14, 'triangle'); },
+      chime(idx) {
+        const f = scale[idx % scale.length];
+        tone(f, f * 1.002, 0.42, 0.15, 'sine');
+        tone(f * 2, f * 2, 0.22, 0.05, 'sine');
+      },
+      unlock() { [784, 1175, 1568].forEach((f, i) => setTimeout(() => tone(f, f, 0.24, 0.12), i * 55)); },
+      frost(shattered) { tone(shattered ? 1760 : 1320, shattered ? 2200 : 1480, shattered ? 0.22 : 0.12, 0.11, 'sine'); },
+      victory() { [587.33, 659.25, 783.99, 880, 1174.66].forEach((f, i) => setTimeout(() => tone(f, f, 0.48, 0.14), i * 85)); }
+    };
+  })();
+
+  // ===== Verified Parametric Blueprint Builders (Exact Match to Swift LevelCatalog) =====
+  const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  function makeBar(id, p1, p2, material, zLayer, opts = {}) {
+    const thickness = opts.thickness || 34, endPad = opts.endPad || 22;
+    const cx = (p1[0] + p2[0]) / 2, cy = (p1[1] + p2[1]) / 2;
+    const rot = Math.atan2(p2[1] - p1[1], p2[0] - p1[0]);
+    const len = dist(p1, p2) + 2 * endPad;
+    const holes = [p1, p2];
+    if (opts.midHole) holes.splice(1, 0, [cx, cy]);
+    if (opts.extraHoles) holes.push(...opts.extraHoles);
+    const c = Math.cos(-rot), s = Math.sin(-rot);
+    const localHoles = holes.map(([hx, hy]) => {
+      const dx = hx - cx, dy = hy - cy;
+      return [dx * c - dy * s, dx * s + dy * c];
+    });
+    return { id, shape: 'bar', material, zLayer, x: cx, y: cy, rotation: rot, localHoles, worldHoles: holes,
+      rects: [[0, 0, len, thickness]], keyTarget: opts.keyTarget || null };
+  }
+  function makePlate(id, cx, cy, w, h, worldHoles, material, zLayer, opts = {}) {
+    const rot = opts.rotation || 0, c = Math.cos(-rot), s = Math.sin(-rot);
+    const localHoles = worldHoles.map(([hx, hy]) => {
+      const dx = hx - cx, dy = hy - cy;
+      return [dx * c - dy * s, dx * s + dy * c];
+    });
+    return { id, shape: 'plate', material, zLayer, x: cx, y: cy, rotation: rot, localHoles, worldHoles,
+      rects: [[0, 0, w, h]], keyTarget: opts.keyTarget || null };
+  }
+  function makeLBracket(id, corner, arm1End, arm2End, material, zLayer, opts = {}) {
+    const thickness = 34, endPad = 20;
+    const rot = Math.atan2(arm1End[1] - corner[1], arm1End[0] - corner[0]);
+    const l1 = dist(corner, arm1End);
+    const c = Math.cos(-rot), s = Math.sin(-rot);
+    const dx2 = arm2End[0] - corner[0], dy2 = arm2End[1] - corner[1];
+    const ly2 = dx2 * s + dy2 * c;
+    const l2 = Math.abs(ly2), signY = ly2 >= 0 ? 1 : -1;
+    const r1w = l1 + 2 * endPad, r1cx = l1 / 2, r1cy = 0;
+    const r2h = l2 + 2 * endPad, r2cx = 0, r2cy = signY * (l2 / 2);
+    const a1 = r1w * thickness, a2 = thickness * r2h;
+    const comX = (r1cx * a1 + r2cx * a2) / (a1 + a2);
+    const comY = (r1cy * a1 + r2cy * a2) / (a1 + a2);
+    const wc = Math.cos(rot), ws = Math.sin(rot);
+    const wx = corner[0] + comX * wc - comY * ws;
+    const wy = corner[1] + comX * ws + comY * wc;
+    const rects = [[r1cx - comX, r1cy - comY, r1w, thickness], [r2cx - comX, r2cy - comY, thickness, r2h]];
+    const holes = [corner, arm1End, arm2End];
+    const localHoles = holes.map(([hx, hy]) => {
+      const dx = hx - wx, dy = hy - wy;
+      return [dx * c - dy * s, dx * s + dy * c];
+    });
+    return { id, shape: 'lBracket', material, zLayer, x: wx, y: wy, rotation: rot, localHoles, worldHoles: holes,
+      rects, keyTarget: opts.keyTarget || null };
+  }
+  function makeTBar(id, junction, crossHalf, stemLen, material, zLayer, opts = {}) {
+    const thickness = opts.thickness || 34, endPad = 20, rot = opts.rotation || 0;
+    const r1w = 2 * crossHalf + 2 * endPad, r2h = stemLen + 2 * endPad;
+    const r2cy = -stemLen / 2;
+    const a1 = r1w * thickness, a2 = thickness * r2h;
+    const comY = (r2cy * a2) / (a1 + a2);
+    const wc = Math.cos(rot), ws = Math.sin(rot);
+    const wx = junction[0] - comY * ws, wy = junction[1] + comY * wc;
+    const rects = [[0, -comY, r1w, thickness], [0, r2cy - comY, thickness, r2h]];
+    const raw = [[-crossHalf, 0], [crossHalf, 0], [0, -stemLen]];
+    const worldHoles = raw.map(([lx, ly]) => [junction[0] + lx * wc - ly * ws, junction[1] + lx * ws + ly * wc]);
+    const localHoles = raw.map(([lx, ly]) => [lx, ly - comY]);
+    return { id, shape: 'tBar', material, zLayer, x: wx, y: wy, rotation: rot, localHoles, worldHoles,
+      rects, keyTarget: opts.keyTarget || null };
+  }
+  function buildBlueprint(number, chapter, chapterName, title, subtitle, planks, extraHoles, lockedCoords = [], frostMap = []) {
+    const holes = [];
+    const findOrAdd = (pt, locked = false) => {
+      for (const h of holes) {
+        if (dist([h.x, h.y], pt) < 2) { if (locked) h.initiallyLocked = true; return h.id; }
+      }
+      const id = 'h' + holes.length;
+      holes.push({ id, x: pt[0], y: pt[1], initiallyLocked: locked });
+      return id;
+    };
+    const boltIds = [];
+    const seen = new Set();
+    for (const p of planks) {
+      for (const hp of p.worldHoles) {
+        const hid = findOrAdd(hp, false);
+        if (!seen.has(hid)) { seen.add(hid); boltIds.push(hid); }
+      }
+    }
+    for (const pt of extraHoles) findOrAdd(pt, false);
+    const lockedIds = lockedCoords.map(pt => findOrAdd(pt, true));
+    for (const p of planks) {
+      if (p.keyTarget && p.keyTarget.startsWith('lock')) {
+        p.keyTargetHoleId = lockedIds[parseInt(p.keyTarget.slice(4), 10)];
+      }
+    }
+    const bolts = boltIds.map((hid, idx) => {
+      const h = holes.find(x => x.id === hid);
+      let frostCount = 0;
+      for (const [fx, fy, cnt] of frostMap) {
+        if (dist([h.x, h.y], [fx, fy]) < 2) frostCount = cnt;
+      }
+      return { id: 'b' + idx, holeId: hid, frostCount };
+    });
+    return { number, chapter, chapterName, title, subtitle, holes, bolts, planks,
+      parMoves: bolts.length + 3, parSeconds: bolts.length * 5 + 20, isDaily: false };
+  }
+
+  // ===== 12 Signature Verified Levels Across All 4 Chapters =====
+  const LEVELS = [
+    buildBlueprint(1, 1, 'Ch. I · Hinoki Courtyard', 'First Unwind', 'Tap a brass bolt, then tap an open wooden socket.', [
+      makeBar('p1', [-80, 65], [80, 65], 'hinoki', 0),
+      makeBar('p2', [-80, -35], [80, -35], 'cedar', 1)
+    ], [[-45, 145], [45, 145], [0, -125]]),
+
+    buildBlueprint(2, 1, 'Ch. I · Hinoki Courtyard', 'Twin Beams', 'Unpin one end and watch cedar swing under gravity.', [
+      makeBar('p1', [-90, 80], [90, 80], 'hinoki', 0),
+      makeBar('p2', [0, 80], [0, -70], 'urushi', 1),
+      makeBar('p3', [-90, -70], [90, -70], 'cedar', 2)
+    ], [[-85, 155], [85, 155], [0, -150]]),
+
+    buildBlueprint(6, 1, 'Ch. I · Hinoki Courtyard', 'Torii Frame', 'Traditional shrine joinery in warm vermilion lacquer.', [
+      makeBar('p1', [-120, 135], [120, 135], 'urushi', 2, { midHole: true }),
+      makeBar('p2', [-75, 60], [75, 60], 'urushi', 1),
+      makeBar('p3', [-75, 135], [-75, -95], 'walnut', 0, { extraHoles: [[-75, 60]] }),
+      makeBar('p4', [75, 135], [75, -95], 'walnut', 0, { extraHoles: [[75, 60]] }),
+      makeBar('p5', [-115, -95], [115, -95], 'hinoki', 2)
+    ], [[-125, -15], [125, -15], [0, -15], [0, -170]]),
+
+    buildBlueprint(9, 1, 'Ch. I · Hinoki Courtyard', 'Courtyard Mastery', 'Interlocking L-brackets seal the hinoki courtyard.', [
+      makeLBracket('p1', [-90, 115], [30, 115], [-90, -5], 'cedar', 0),
+      makeLBracket('p2', [90, -85], [-30, -85], [90, 35], 'indigo', 1),
+      makeBar('p3', [-90, 115], [90, 35], 'hinoki', 2),
+      makeBar('p4', [-90, -5], [90, -85], 'urushi', 3),
+      makeBar('p5', [-45, 170], [75, 170], 'walnut', 1)
+    ], [[-115, -160], [0, -165], [115, -160], [115, 130]]),
+
+    buildBlueprint(10, 2, 'Ch. II · Brass & Key', 'The Brass Key', 'Drop the key-bearing plank to unlock the sealed brass socket.', [
+      makeBar('p1', [-90, 120], [90, 120], 'urushi', 2, { keyTarget: 'lock0' }),
+      makeBar('p2', [-90, 25], [90, 25], 'hinoki', 0),
+      makeBar('p3', [-90, -70], [90, -70], 'walnut', 1),
+      makeBar('p4', [0, 25], [0, -70], 'matcha', 2)
+    ], [[-95, -155], [95, -155]], [[0, -155]]),
+
+    buildBlueprint(14, 2, 'Ch. II · Brass & Key', 'Pagoda Eaves', 'Three stacked timber tiers balanced on twin columns.', [
+      makeBar('p1', [-60, 145], [60, 145], 'urushi', 2, { keyTarget: 'lock0' }),
+      makeBar('p2', [-100, 65], [100, 65], 'cedar', 1, { extraHoles: [[-60, 65], [60, 65]] }),
+      makeBar('p3', [-120, -20], [120, -20], 'hinoki', 2, { midHole: true }),
+      makeBar('p4', [-60, 145], [-60, -105], 'walnut', 0),
+      makeBar('p5', [60, 145], [60, -105], 'walnut', 0),
+      makeBar('p6', [-100, -105], [100, -105], 'matcha', 1)
+    ], [[-120, 130], [120, 130], [0, -175]], [[0, 22]]),
+
+    buildBlueprint(18, 2, 'Ch. II · Brass & Key', 'Workshop Trial', 'T-bar, L-brackets, and twin keys test your joinery eye.', [
+      makeTBar('p1', [0, 135], 100, 105, 'walnut', 2, { keyTarget: 'lock0' }),
+      makeLBracket('p2', [-100, 30], [0, 30], [-100, -85], 'hinoki', 1),
+      makeLBracket('p3', [100, 30], [100, -85], [0, 30], 'cedar', 0, { keyTarget: 'lock1' }),
+      makeBar('p4', [-100, -85], [100, -85], 'urushi', 2, { midHole: true }),
+      makeBar('p5', [-75, -150], [75, -150], 'indigo', 1)
+    ], [[-55, 85], [55, 85], [0, -195]], [[-115, 185], [115, 185]]),
+
+    buildBlueprint(19, 3, 'Ch. III · Kurogane Forge', 'First Iron', 'Forged Kurogane iron swings heavily and cannot be drilled.', [
+      makeBar('p1', [-100, 105], [100, 105], 'kurogane', 2, { thickness: 38 }),
+      makeBar('p2', [-100, 105], [-100, -55], 'hinoki', 0),
+      makeBar('p3', [100, 105], [100, -55], 'hinoki', 0),
+      makeBar('p4', [-100, -55], [100, -55], 'cedar', 1, { midHole: true }),
+      makeBar('p5', [-70, 25], [70, 25], 'urushi', 1)
+    ], [[0, 175], [-95, -145], [95, -145]]),
+
+    buildBlueprint(24, 3, 'Ch. III · Kurogane Forge', 'Samurai Crest', 'A four-sided crest pinned around a cast-iron emblem.', [
+      makeBar('p1', [0, 145], [110, 35], 'urushi', 2),
+      makeBar('p2', [110, 35], [0, -75], 'cedar', 1),
+      makeBar('p3', [0, -75], [-110, 35], 'hinoki', 2),
+      makeBar('p4', [-110, 35], [0, 145], 'matcha', 1),
+      makeBar('p5', [-65, 35], [65, 35], 'kurogane', 0, { midHole: true }),
+      makeBar('p6', [-95, -145], [95, -145], 'walnut', 0)
+    ], [[-105, 150], [105, 150], [-110, -85], [110, -85]]),
+
+    buildBlueprint(28, 4, 'Ch. IV · Winter Frost', 'First Frost', 'Drop any plank to shatter the winter frost off sealed bolts.', [
+      makeBar('p1', [-90, 125], [90, 125], 'hinoki', 2),
+      makeBar('p2', [-95, 25], [95, 25], 'indigo', 1, { midHole: true }),
+      makeBar('p3', [-95, -75], [95, -75], 'walnut', 0),
+      makeBar('p4', [0, 25], [0, -75], 'urushi', 2)
+    ], [[-85, 185], [85, 185], [0, -160]], [], [[0, 25, 1]]),
+
+    buildBlueprint(31, 4, 'Ch. IV · Winter Frost', 'Frozen Torii', 'Snow blankets the sanctuary gate above forged iron columns.', [
+      makeBar('p1', [-120, 145], [120, 145], 'urushi', 2, { midHole: true }),
+      makeBar('p2', [-75, 65], [75, 65], 'hinoki', 1),
+      makeBar('p3', [-75, 145], [-75, -100], 'kurogane', 0, { extraHoles: [[-75, 65]] }),
+      makeBar('p4', [75, 145], [75, -100], 'kurogane', 0, { extraHoles: [[75, 65]] }),
+      makeBar('p5', [-115, -20], [115, -20], 'indigo', 2, { keyTarget: 'lock0' }),
+      makeBar('p6', [-115, -100], [115, -100], 'walnut', 1)
+    ], [[-125, 65], [125, 65], [0, 25]], [[0, -175]], [[-75, 65, 1], [75, 65, 2]]),
+
+    buildBlueprint(36, 4, 'Ch. IV · Winter Frost', 'Grandmaster Joinery', 'The master artisan finale combining iron, keys, and ice.', [
+      makeTBar('p1', [0, 145], 110, 95, 'urushi', 2, { keyTarget: 'lock0' }),
+      makeBar('p2', [-110, 50], [110, 50], 'kurogane', 1, { midHole: true }),
+      makeLBracket('p3', [-110, -45], [-20, -45], [-110, 50], 'hinoki', 3),
+      makeLBracket('p4', [110, -45], [110, 50], [20, -45], 'cedar', 3, { keyTarget: 'lock1' }),
+      makeBar('p5', [-110, -45], [110, -45], 'walnut', 0),
+      makeBar('p6', [-110, -125], [110, -125], 'kurogane', 1, { midHole: true }),
+      makeBar('p7', [0, 50], [0, -125], 'indigo', 4),
+      makeBar('p8', [-75, -180], [75, -180], 'matcha', 0)
+    ], [[-75, 195], [75, 195], [-125, -185], [125, -185]], [[-55, 0], [55, 0]], [[0, 50, 2], [0, -125, 3]])
+  ];
+
+  const MATERIALS = {
+    hinoki:   { top: '#E6CA9E', bot: '#CCA673', grain: 'rgba(138,98,52,0.20)', border: '#8A6138' },
+    cedar:    { top: '#D19461', bot: '#AD6E3D', grain: 'rgba(98,52,22,0.22)', border: '#6B3B1C' },
+    walnut:   { top: '#875E3D', bot: '#613D26', grain: 'rgba(42,22,10,0.30)', border: '#3D2414' },
+    urushi:   { top: '#CC4D38', bot: '#992E21', grain: 'rgba(245,165,120,0.14)', border: '#611A12' },
+    indigo:   { top: '#456985', bot: '#2E475E', grain: 'rgba(180,215,240,0.14)', border: '#1C2E40' },
+    matcha:   { top: '#789673', bot: '#577352', grain: 'rgba(220,238,210,0.16)', border: '#364D33' },
+    kurogane: { top: '#5C636B', bot: '#363B40', grain: 'rgba(235,240,245,0.15)', border: '#1F2226', metal: true }
+  };
+
+  const THEMES = {
+    hinokiStudio:   { frame: '#7A5433', top: '#EBD6B8', bot: '#DBBF99', slat: 'rgba(145,105,62,0.16)', brass: '#C79B52' },
+    kyotoCedar:     { frame: '#4D2E1C', top: '#C29469', bot: '#A3734A', slat: 'rgba(82,45,20,0.20)', brass: '#D6A85C' },
+    midnightUrushi: { frame: '#292421', top: '#383330', bot: '#262121', slat: 'rgba(214,171,89,0.09)', brass: '#DBA852' }
+  };
+
+  // ===== Live Canvas Physics State =====
+  const canvas = document.getElementById('boardCanvas');
+  const ctx = canvas.getContext('2d');
+  const DPR = Math.min(window.devicePixelRatio || 2, 3);
+  canvas.width = 360 * DPR;
+  canvas.height = 480 * DPR;
+
+  let currentIdx = 0;
+  let currentBP = LEVELS[0];
+  let themeKey = 'hinokiStudio';
+  let coins = 120;
+  const boosters = { undo: 6, drill: 3, extract: 3, hint: 5 };
+
+  let holes = [], bolts = [], planks = [], particles = [], flyingKeys = [], ripples = [];
+  let selectedBoltId = null;
+  let activeMode = 'normal';
+  let hintPair = null;
+  let undoStack = [];
+  let moves = 0, fallenCount = 0, boostersUsed = 0, elapsed = 0, isWon = false;
+  let timerHandle = null;
+
+  // Convert SpriteKit world (+Y up, center 0,0) <-> Canvas (origin top-left)
+  const toCanvas = (x, y) => [180 + x, 240 - y];
+  const toWorld = (cx, cy) => [cx - 180, 240 - cy];
+
+  function worldToLocal(wx, wy, p) {
+    const dx = wx - p.x, dy = wy - p.y;
+    const c = Math.cos(-p.rot), s = Math.sin(-p.rot);
+    return [dx * c - dy * s, dx * s + dy * c];
+  }
+  function localToWorld(lx, ly, p) {
+    const c = Math.cos(p.rot), s = Math.sin(p.rot);
+    return [p.x + lx * c - ly * s, p.y + lx * s + ly * c];
+  }
+
+  function plankHasAlignedHole(p, hx, hy) {
+    const [lx, ly] = worldToLocal(hx, hy, p);
+    return p.spec.localHoles.some(([px, py]) => Math.hypot(lx - px, ly - py) <= 15.5);
+  }
+  function plankBlocksPoint(p, hx, hy, ignoreHoles = false) {
+    if (!ignoreHoles && plankHasAlignedHole(p, hx, hy)) return false;
+    const [lx, ly] = worldToLocal(hx, hy, p);
+    for (const [rx, ry, rw, rh] of p.spec.rects) {
+      if (Math.abs(lx - rx) <= rw / 2 + 9 && Math.abs(ly - ry) <= rh / 2 + 9) return true;
+    }
+    return false;
+  }
+  function isHoleOpen(h) {
+    if (h.isLocked || h.boltId) return false;
+    for (const p of planks) {
+      if (!p.cleared && plankBlocksPoint(p, h.x, h.y, false)) return false;
+    }
+    return true;
+  }
+
+  function attachPinsForBolt(b) {
+    const h = holes.find(x => x.id === b.holeId);
+    b.pins = [];
+    if (!h || b.extracted) return;
+    for (const p of planks) {
+      if (p.cleared) continue;
+      if (plankHasAlignedHole(p, h.x, h.y)) {
+        const [lx, ly] = worldToLocal(h.x, h.y, p);
+        b.pins.push({ plankId: p.id, lx, ly });
+      }
+    }
+  }
+  function getPinsForPlank(pid) {
+    const out = [];
+    for (const b of bolts) {
+      if (b.extracted) continue;
+      const h = holes.find(x => x.id === b.holeId);
+      for (const pin of b.pins) {
+        if (pin.plankId === pid) out.push({ bolt: b, hole: h, lx: pin.lx, ly: pin.ly });
+      }
+    }
+    return out;
+  }
+
+  function loadBlueprint(bp) {
+    currentBP = bp;
+    holes = bp.holes.map(h => ({ id: h.id, x: h.x, y: h.y, isLocked: h.initiallyLocked, boltId: null, drilled: false }));
+    planks = bp.planks.map(ps => ({
+      id: ps.id, spec: ps, x: ps.x, y: ps.y, rot: ps.rotation,
+      vx: 0, vy: 0, omega: 0, cleared: false
+    }));
+    bolts = bp.bolts.map(bs => {
+      const h = holes.find(x => x.id === bs.holeId);
+      if (h) h.boltId = bs.id;
+      return { id: bs.id, holeId: bs.holeId, frostCount: bs.frostCount, extracted: false,
+        x: h.x, y: h.y, tx: h.x, ty: h.y, lift: 0, spin: 0, pins: [] };
+    });
+    bolts.forEach(attachPinsForBolt);
+    particles = []; flyingKeys = []; ripples = [];
+    selectedBoltId = null; activeMode = 'normal'; hintPair = null; undoStack = [];
+    moves = 0; fallenCount = 0; boostersUsed = 0; elapsed = 0; isWon = false;
+    document.getElementById('victoryOverlay').classList.add('hidden');
+    setStatus(bp.number === 1
+      ? 'Tap a brass bolt to unscrew it, then tap an open wooden socket.'
+      : (bp.number === 10 ? 'Release the top key-inlaid beam to unlock the sealed brass socket.'
+      : (bp.number === 28 ? 'Drop any beam to shatter the frost sealing the center bolt.' : bp.subtitle)));
+    updateHUD();
+  }
+
+  function pushSnapshot() {
+    undoStack.push({
+      holes: holes.map(h => ({ ...h })),
+      planks: planks.map(p => ({ id: p.id, x: p.x, y: p.y, rot: p.rot, cleared: p.cleared })),
+      bolts: bolts.map(b => ({ id: b.id, holeId: b.holeId, frostCount: b.frostCount, extracted: b.extracted })),
+      moves, fallenCount, boostersUsed
+    });
+    if (undoStack.length > 25) undoStack.shift();
+  }
+
+  function restoreSnapshot(snap) {
+    holes = snap.holes.map(h => ({ ...h, boltId: null }));
+    for (const ps of snap.planks) {
+      const p = planks.find(x => x.id === ps.id);
+      if (p) { p.x = ps.x; p.y = ps.y; p.rot = ps.rot; p.vx = 0; p.vy = 0; p.omega = 0; p.cleared = ps.cleared; }
+    }
+    bolts = snap.bolts.map(bs => {
+      const h = holes.find(x => x.id === bs.holeId);
+      if (h && !bs.extracted) h.boltId = bs.id;
+      return { id: bs.id, holeId: bs.holeId, frostCount: bs.frostCount, extracted: bs.extracted,
+        x: h ? h.x : 0, y: h ? h.y : 0, tx: h ? h.x : 0, ty: h ? h.y : 0, lift: 0, spin: 0, pins: [] };
+    });
+    bolts.forEach(attachPinsForBolt);
+    selectedBoltId = null; activeMode = 'normal'; hintPair = null;
+    moves = snap.moves; fallenCount = snap.fallenCount;
+    updateHUD();
+  }
+
+  function spawnParticles(x, y, color, count = 14) {
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.5;
+      const spd = 45 + Math.random() * 95;
+      particles.push({ x, y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd + 25,
+        size: 3 + Math.random() * 3.5, color, life: 1.0, rot: Math.random() * 6 });
+    }
+  }
+  function addRipple(x, y, color = '#D64233') {
+    ripples.push({ x, y, r: 12, life: 1.0, color });
+  }
+
+  function onPlankCleared(p) {
+    p.cleared = true;
+    const exitX = Math.max(-150, Math.min(150, p.x));
+    spawnParticles(exitX, -230, MATERIALS[p.spec.material].top, 16);
+    AudioFX.chime(fallenCount);
+    fallenCount++;
+
+    // Key unlock flight!
+    if (p.spec.keyTargetHoleId) {
+      const th = holes.find(h => h.id === p.spec.keyTargetHoleId);
+      if (th && th.isLocked) {
+        th.isLocked = false;
+        flyingKeys.push({ sx: exitX, sy: -220, tx: th.x, ty: th.y, t: 0, hole: th });
+      }
+    }
+    // Frost thaw!
+    let anyFrost = false, anyShatter = false;
+    for (const b of bolts) {
+      if (!b.extracted && b.frostCount > 0) {
+        b.frostCount--;
+        anyFrost = true;
+        if (b.frostCount === 0) { anyShatter = true; spawnParticles(b.x, b.y, '#B5EBFF', 16); }
+        else { spawnParticles(b.x, b.y, '#B5EBFF', 7); }
+      }
+    }
+    if (anyFrost) AudioFX.frost(anyShatter);
+
+    // Check victory
+    if (planks.every(x => x.cleared) && !isWon) {
+      isWon = true;
+      selectedBoltId = null; hintPair = null; activeMode = 'normal';
+      setTimeout(() => {
+        AudioFX.victory();
+        const stars = (moves <= currentBP.parMoves && boostersUsed <= 1) ? 3 : (moves <= currentBP.parMoves + 4 ? 2 : 1);
+        const earned = 25 + stars * 10;
+        coins += earned;
+        document.getElementById('winTitle').textContent = currentBP.title;
+        document.getElementById('winStars').textContent = '★'.repeat(stars) + '☆'.repeat(3 - stars);
+        document.getElementById('winMoves').textContent = moves;
+        document.getElementById('winTime').textContent = fmtTime(elapsed);
+        document.getElementById('winCoins').textContent = '+' + earned;
+        document.getElementById('victoryOverlay').classList.remove('hidden');
+        updateHUD();
+      }, 360);
+    }
+    updateHUD();
+  }
+
+  // ===== Real-Time 2D Rigid-Body Pendulum & Gravity Physics Step =====
+  let lastTS = performance.now();
+  function stepPhysics(dt) {
+    const g = 580; // crisp weighty wooden gravity
+    for (const p of planks) {
+      if (p.cleared) continue;
+      const pins = getPinsForPlank(p.id);
+      const isIron = !!MATERIALS[p.spec.material].metal;
+
+      if (pins.length >= 2) {
+        // Locked solidly by 2+ bolts
+        p.vx = 0; p.vy = 0; p.omega = 0;
+      } else if (pins.length === 1) {
+        // Authentic 1-bolt pendulum hinge!
+        const pin = pins[0];
+        const pivotX = pin.hole.x, pivotY = pin.hole.y;
+        const c = Math.cos(p.rot), s = Math.sin(p.rot);
+        // Vector from pivot to COM in world space
+        const rx = -(pin.lx * c - pin.ly * s);
+        const ry = -(pin.lx * s + pin.ly * c);
+        const rLen = Math.hypot(rx, ry);
+        if (rLen > 1.5) {
+          // Torque = r x F = rx * (-m*g)
+          const I = (rLen * rLen + 1100) * (isIron ? 1.35 : 1.0);
+          let alpha = (-rx * g * (isIron ? 1.55 : 1.05)) / I;
+          // Break perfectly vertical/horizontal dead-center equilibrium gently
+          if (Math.abs(rx) < 2 && Math.abs(p.omega) < 0.08 && ry > 0) alpha += 1.4;
+          p.omega = (p.omega + alpha * dt) * Math.pow(0.42, dt);
+          p.rot += p.omega * dt;
+          const nc = Math.cos(p.rot), ns = Math.sin(p.rot);
+          p.x = pivotX - (pin.lx * nc - pin.ly * ns);
+          p.y = pivotY - (pin.lx * ns + pin.ly * nc);
+        } else {
+          // Pinned directly at center of mass: gentle damped settle
+          p.omega *= Math.pow(0.25, dt);
+          p.rot += p.omega * dt;
+        }
+      } else {
+        // 0 bolts — free-falling tumbling rigid plank!
+        p.vy -= g * (isIron ? 1.25 : 1.0) * dt;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.rot += p.omega * dt;
+        if (Math.abs(p.x) > 195) { p.x = Math.sign(p.x) * 195; p.vx *= -0.3; }
+        if (p.y < -275) onPlankCleared(p);
+      }
+    }
+
+    // Smooth bolt glide & lift interpolation
+    for (const b of bolts) {
+      if (b.extracted) continue;
+      b.x += (b.tx - b.x) * Math.min(1, dt * 20);
+      b.y += (b.ty - b.y) * Math.min(1, dt * 20);
+      const targetLift = (selectedBoltId === b.id) ? 1 : 0;
+      b.lift += (targetLift - b.lift) * Math.min(1, dt * 18);
+      if (selectedBoltId === b.id) b.spin -= dt * 3.2;
+    }
+
+    // Particles
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const pt = particles[i];
+      pt.vy -= 260 * dt;
+      pt.x += pt.vx * dt; pt.y += pt.vy * dt;
+      pt.rot += 4 * dt; pt.life -= dt * 2.1;
+      if (pt.life <= 0) particles.splice(i, 1);
+    }
+    // Flying unlock keys
+    for (let i = flyingKeys.length - 1; i >= 0; i--) {
+      const fk = flyingKeys[i];
+      fk.t += dt * 2.4;
+      if (fk.t >= 1) {
+        spawnParticles(fk.tx, fk.ty, '#F7D25C', 18);
+        AudioFX.unlock();
+        flyingKeys.splice(i, 1);
+      }
+    }
+    // Ripples
+    for (let i = ripples.length - 1; i >= 0; i--) {
+      ripples[i].r += dt * 60;
+      ripples[i].life -= dt * 3.2;
+      if (ripples[i].life <= 0) ripples.splice(i, 1);
+    }
+  }
+
+  // ===== Tactile Hinoki & Urushi Canvas Renderer =====
+  function roundRectPath(c, x, y, w, h, r) {
+    r = Math.min(r, w / 2, h / 2);
+    c.beginPath();
+    c.moveTo(x + r, y);
+    c.arcTo(x + w, y, x + w, y + h, r);
+    c.arcTo(x + w, y + h, x, y + h, r);
+    c.arcTo(x, y + h, x, y, r);
+    c.arcTo(x, y, x + w, y, r);
+    c.closePath();
+  }
+
+  function render(now) {
+    ctx.save();
+    ctx.scale(DPR, DPR);
+    ctx.clearRect(0, 0, 360, 480);
+
+    const th = THEMES[themeKey];
+    // Outer frame
+    roundRectPath(ctx, 0, 0, 360, 480, 24);
+    ctx.fillStyle = th.frame;
+    ctx.fill();
+
+    // Recessed Hinoki pegboard
+    ctx.save();
+    roundRectPath(ctx, 10, 10, 340, 460, 17);
+    ctx.clip();
+    const bg = ctx.createLinearGradient(0, 10, 0, 470);
+    bg.addColorStop(0, th.top);
+    bg.addColorStop(1, th.bot);
+    ctx.fillStyle = bg;
+    ctx.fillRect(10, 10, 340, 460);
+
+    // Vertical wood slats & organic grain
+    ctx.strokeStyle = th.slat;
+    ctx.lineWidth = 1;
+    for (let i = 1; i < 6; i++) {
+      const sx = 10 + (340 / 6) * i;
+      ctx.beginPath(); ctx.moveTo(sx, 10); ctx.lineTo(sx, 470); ctx.stroke();
+    }
+    for (let g = 0; g < 26; g++) {
+      const x = 18 + (g / 26) * 324;
+      ctx.beginPath();
+      ctx.moveTo(x, 10);
+      ctx.quadraticCurveTo(x + Math.sin(g * 1.4) * 5, 240, x - Math.cos(g) * 3, 470);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Brass corner rivets
+    ctx.fillStyle = th.brass;
+    [[20, 20], [340, 20], [20, 460], [340, 460]].forEach(([rx, ry]) => {
+      ctx.beginPath(); ctx.arc(rx, ry, 3.2, 0, Math.PI * 2); ctx.fill();
+    });
+
+    // 1. Board Sockets & Padlocks
+    for (const h of holes) {
+      const [cx, cy] = toCanvas(h.x, h.y);
+      ctx.beginPath(); ctx.arc(cx, cy, 11.2, 0, Math.PI * 2);
+      ctx.fillStyle = '#2B1D13'; ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.22)'; ctx.lineWidth = 1.2; ctx.stroke();
+      ctx.beginPath(); ctx.arc(cx, cy, 7.2, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(130,92,55,0.45)'; ctx.lineWidth = 1; ctx.stroke();
+
+      if (h.isLocked) {
+        ctx.beginPath(); ctx.arc(cx, cy, 13, 0, Math.PI * 2);
+        ctx.fillStyle = '#8F6B2E'; ctx.fill();
+        ctx.strokeStyle = '#E6BD63'; ctx.lineWidth = 1.8; ctx.stroke();
+        ctx.fillStyle = '#24180D';
+        ctx.beginPath(); ctx.arc(cx, cy - 2.2, 3.1, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(cx - 1.8, cy); ctx.lineTo(cx + 1.8, cy);
+        ctx.lineTo(cx + 2.6, cy + 6.5); ctx.lineTo(cx - 2.6, cy + 6.5); ctx.closePath(); ctx.fill();
+      }
+    }
+
+    // 2. Layered Wooden & Forged Iron Planks (sorted by zLayer)
+    const sortedPlanks = [...planks].filter(p => !p.cleared).sort((a, b) => a.spec.zLayer - b.spec.zLayer);
+    for (const p of sortedPlanks) {
+      const [cx, cy] = toCanvas(p.x, p.y);
+      const pal = MATERIALS[p.spec.material];
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(-p.rot);
+
+      // Draw each component rect
+      ctx.shadowColor = 'rgba(0,0,0,0.26)';
+      ctx.shadowBlur = 7;
+      ctx.shadowOffsetY = 3.5;
+
+      for (const [rx, ry, rw, rh] of p.spec.rects) {
+        const x = rx - rw / 2, y = -ry - rh / 2;
+        const rad = Math.min(rw, rh) * 0.34;
+        const grad = ctx.createLinearGradient(x, y, x, y + rh);
+        grad.addColorStop(0, pal.top);
+        grad.addColorStop(1, pal.bot);
+        roundRectPath(ctx, x, y, rw, rh, rad);
+        ctx.fillStyle = grad;
+        ctx.fill();
+      }
+      ctx.shadowColor = 'transparent';
+
+      // Crisp grain & bevel stroke
+      for (const [rx, ry, rw, rh] of p.spec.rects) {
+        const x = rx - rw / 2, y = -ry - rh / 2;
+        const rad = Math.min(rw, rh) * 0.34;
+        ctx.save();
+        roundRectPath(ctx, x, y, rw, rh, rad);
+        ctx.clip();
+        ctx.strokeStyle = pal.grain;
+        ctx.lineWidth = 1;
+        for (let gy = y + 5; gy < y + rh; gy += 6) {
+          ctx.beginPath(); ctx.moveTo(x, gy); ctx.lineTo(x + rw, gy + 1.5); ctx.stroke();
+        }
+        ctx.fillStyle = 'rgba(255,255,255,0.26)';
+        ctx.fillRect(x + 4, y + 1.5, Math.max(0, rw - 8), 2.5);
+        ctx.restore();
+
+        roundRectPath(ctx, x, y, rw, rh, rad);
+        ctx.strokeStyle = pal.border;
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+      }
+
+      // Recessed chamfered plank bolt holes
+      for (const [lx, ly] of p.spec.localHoles) {
+        ctx.beginPath(); ctx.arc(lx, -ly, 10.6, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(0,0,0,0.34)'; ctx.fill();
+        ctx.beginPath(); ctx.arc(lx, -ly, 8.2, 0, Math.PI * 2);
+        ctx.fillStyle = '#2B1D13'; ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.24)'; ctx.lineWidth = 1; ctx.stroke();
+      }
+
+      // Inlaid golden brass key medallion
+      if (p.spec.keyTargetHoleId) {
+        const originClear = p.spec.localHoles.every(([hx, hy]) => Math.hypot(hx, hy) > 20);
+        let kx = 0, ky = 0;
+        if (!originClear && p.spec.localHoles.length >= 2) {
+          kx = (p.spec.localHoles[0][0] + p.spec.localHoles[1][0]) / 2;
+          ky = -(p.spec.localHoles[0][1] + p.spec.localHoles[1][1]) / 2;
+        }
+        ctx.beginPath(); ctx.arc(kx, ky, 11.5, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(42,26,12,0.82)'; ctx.fill();
+        ctx.strokeStyle = '#F7CD5C'; ctx.lineWidth = 1.6; ctx.stroke();
+        ctx.fillStyle = '#FFE07D'; ctx.font = 'bold 12px sans-serif';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('🔑', kx, ky + 0.5);
+      }
+
+      ctx.restore();
+    }
+
+    // 3. Open Socket Golden Glow Rings (when a bolt is lifted!)
+    if (selectedBoltId && activeMode === 'normal') {
+      const pulse = 0.65 + 0.35 * Math.sin(now * 0.008);
+      for (const h of holes) {
+        if (!isHoleOpen(h)) continue;
+        const [cx, cy] = toCanvas(h.x, h.y);
+        ctx.beginPath(); ctx.arc(cx, cy, 15.5 + pulse * 2.2, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(235,180,58,0.22)'; ctx.fill();
+        ctx.strokeStyle = `rgba(224,162,38,${0.65 + 0.35 * pulse})`;
+        ctx.lineWidth = 2.4; ctx.stroke();
+      }
+    }
+
+    // 4. Brass Bolts & Winter Frost Caps
+    for (const b of bolts) {
+      if (b.extracted) continue;
+      const [cx, cy] = toCanvas(b.x, b.y);
+      const liftY = -b.lift * 9;
+      const scale = 1 + b.lift * 0.14;
+      const extractGlow = activeMode === 'extract' && b.frostCount === 0;
+
+      ctx.save();
+      ctx.translate(cx, cy + liftY);
+      ctx.scale(scale, scale);
+
+      if (b.lift > 0.1 || extractGlow) {
+        ctx.beginPath(); ctx.arc(0, 0, 18.5, 0, Math.PI * 2);
+        ctx.fillStyle = extractGlow ? 'rgba(214,66,51,0.30)' : 'rgba(245,198,84,0.34)';
+        ctx.fill();
+      }
+
+      ctx.rotate(b.spin);
+      ctx.shadowColor = 'rgba(0,0,0,0.42)';
+      ctx.shadowBlur = b.lift > 0.1 ? 8 : 3.5;
+      ctx.shadowOffsetY = b.lift > 0.1 ? 5 : 2;
+
+      const bg = ctx.createRadialGradient(-4, -4, 1, 0, 0, 14);
+      bg.addColorStop(0, b.lift > 0.1 ? '#FFF0A8' : '#F4D584');
+      bg.addColorStop(0.55, '#C99B44');
+      bg.addColorStop(1, '#7D5A20');
+      ctx.beginPath(); ctx.arc(0, 0, 13.2, 0, Math.PI * 2);
+      ctx.fillStyle = bg; ctx.fill();
+      ctx.shadowColor = 'transparent';
+      ctx.strokeStyle = '#593D14'; ctx.lineWidth = 1.4; ctx.stroke();
+
+      // Cross Phillips recess
+      ctx.fillStyle = '#452F0F';
+      roundRectPath(ctx, -5.5, -1.5, 11, 3, 1.2); ctx.fill();
+      roundRectPath(ctx, -1.5, -5.5, 3, 11, 1.2); ctx.fill();
+      ctx.restore();
+
+      // Winter Frost hexagonal crystal overlay
+      if (b.frostCount > 0) {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.beginPath();
+        for (let i = 0; i < 6; i++) {
+          const a = (i * Math.PI) / 3 - Math.PI / 6;
+          const hx = Math.cos(a) * 15.5, hy = Math.sin(a) * 15.5;
+          if (i === 0) ctx.moveTo(hx, hy); else ctx.lineTo(hx, hy);
+        }
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(178,228,252,0.78)'; ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.95)'; ctx.lineWidth = 1.8; ctx.stroke();
+        ctx.fillStyle = '#183C5C'; ctx.font = 'bold 12px system-ui,sans-serif';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(String(b.frostCount), 0, 0.5);
+        ctx.restore();
+      }
+    }
+
+    // 5. Hint Guiding Arc
+    if (hintPair) {
+      const b = bolts.find(x => x.id === hintPair.boltId);
+      const h = holes.find(x => x.id === hintPair.holeId);
+      if (b && h && !b.extracted) {
+        const [sx, sy] = toCanvas(b.x, b.y);
+        const [dx, dy] = toCanvas(h.x, h.y);
+        ctx.save();
+        ctx.strokeStyle = '#F5C242';
+        ctx.lineWidth = 2.8;
+        ctx.setLineDash([6, 5]);
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.quadraticCurveTo((sx + dx) / 2, Math.min(sy, dy) - 34, dx, dy);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        [[sx, sy], [dx, dy]].forEach(([px, py]) => {
+          ctx.beginPath(); ctx.arc(px, py, 20, 0, Math.PI * 2);
+          ctx.stroke();
+        });
+        ctx.restore();
+      }
+    }
+
+    // 6. Flying Keys, Ripples & Wood Shaving Particles
+    for (const fk of flyingKeys) {
+      const u = fk.t;
+      const x = fk.sx + (fk.tx - fk.sx) * u;
+      const y = fk.sy + (fk.ty - fk.sy) * u + Math.sin(u * Math.PI) * 55;
+      const [cx, cy] = toCanvas(x, y);
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(u * Math.PI * 2);
+      ctx.beginPath(); ctx.arc(0, 0, 14, 0, Math.PI * 2);
+      ctx.fillStyle = '#33200D'; ctx.fill();
+      ctx.strokeStyle = '#F7CD5C'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.font = '14px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('🔑', 0, 1);
+      ctx.restore();
+    }
+    for (const rp of ripples) {
+      const [cx, cy] = toCanvas(rp.x, rp.y);
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, rp.life);
+      ctx.beginPath(); ctx.arc(cx, cy, rp.r, 0, Math.PI * 2);
+      ctx.strokeStyle = rp.color; ctx.lineWidth = 2.5; ctx.stroke();
+      ctx.restore();
+    }
+    for (const pt of particles) {
+      const [cx, cy] = toCanvas(pt.x, pt.y);
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, pt.life);
+      ctx.translate(cx, cy);
+      ctx.rotate(pt.rot);
+      ctx.fillStyle = pt.color;
+      ctx.fillRect(-pt.size / 2, -pt.size / 3, pt.size, pt.size * 0.65);
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
+  function loop(now) {
+    const dt = Math.min(0.033, (now - lastTS) / 1000);
+    lastTS = now;
+    stepPhysics(dt);
+    render(now);
+    requestAnimationFrame(loop);
+  }
+
+  // ===== Interaction Handlers =====
+  function handleBoardTap(wx, wy) {
+    if (isWon) return;
+
+    if (activeMode === 'drill') {
+      if (Math.abs(wx) > 152 || Math.abs(wy) > 206) {
+        addRipple(wx, wy); AudioFX.blocked(); setStatus('Tap inside the Hinoki pegboard to drill.'); return;
+      }
+      if (holes.some(h => Math.hypot(h.x - wx, h.y - wy) < 34)) {
+        addRipple(wx, wy); AudioFX.blocked(); setStatus('Too close to an existing socket.'); return;
+      }
+      const hitPlank = planks.find(p => !p.cleared && plankBlocksPoint(p, wx, wy, true));
+      if (hitPlank) {
+        addRipple(wx, wy); AudioFX.blocked();
+        setStatus(MATERIALS[hitPlank.spec.material].metal ? 'Cannot drill through forged Kurogane iron!' : 'Choose bare open wood to drill a socket.');
+        return;
+      }
+      pushSnapshot();
+      holes.push({ id: 'drilled_' + holes.length, x: wx, y: wy, isLocked: false, boltId: null, drilled: true });
+      spawnParticles(wx, wy, '#DFC296', 14);
+      boosters.drill--; boostersUsed++; activeMode = 'normal';
+      AudioFX.drill(); setStatus('New wooden socket drilled!');
+      updateHUD();
+      return;
+    }
+
+    if (activeMode === 'extract') {
+      const b = nearestBolt(wx, wy, 26);
+      if (!b) { addRipple(wx, wy); AudioFX.blocked(); setStatus('Tap an unfrosted brass bolt to extract it.'); return; }
+      if (b.frostCount > 0) { addRipple(b.x, b.y); AudioFX.blocked(); setStatus('Cannot extract a frosted bolt — thaw it first!'); return; }
+      pushSnapshot();
+      hintPair = null;
+      const oldH = holes.find(h => h.id === b.holeId);
+      if (oldH) oldH.boltId = null;
+      b.extracted = true; b.pins = [];
+      spawnParticles(b.x, b.y, '#F5C95A', 16);
+      boosters.extract--; boostersUsed++; activeMode = 'normal';
+      AudioFX.extract(); setStatus('Brass bolt extracted!');
+      updateHUD();
+      return;
+    }
+
+    // Normal mode
+    const tappedBolt = nearestBolt(wx, wy, 25);
+    if (tappedBolt) {
+      hintPair = null;
+      if (tappedBolt.frostCount > 0) {
+        addRipple(tappedBolt.x, tappedBolt.y, '#6BB0D6');
+        AudioFX.blocked();
+        setStatus(`Frosted bolt — drop ${tappedBolt.frostCount} more plank${tappedBolt.frostCount === 1 ? '' : 's'} to thaw!`);
+        return;
+      }
+      if (selectedBoltId === tappedBolt.id) {
+        selectedBoltId = null; AudioFX.screwIn();
+      } else {
+        selectedBoltId = tappedBolt.id; AudioFX.unscrew();
+        setStatus('Tap a glowing golden wooden socket to fasten the bolt.');
+      }
+      return;
+    }
+
+    if (selectedBoltId) {
+      const b = bolts.find(x => x.id === selectedBoltId);
+      const h = nearestHole(wx, wy, 28);
+      if (h && !h.boltId) {
+        if (h.isLocked) {
+          addRipple(h.x, h.y); AudioFX.blocked();
+          setStatus('Locked socket — drop the brass-key plank to unlock it.');
+          return;
+        }
+        if (!isHoleOpen(h)) {
+          addRipple(h.x, h.y); AudioFX.blocked();
+          setStatus('Socket is blocked by an overlapping wooden plank.');
+          return;
+        }
+        pushSnapshot();
+        hintPair = null;
+        const oldH = holes.find(x => x.id === b.holeId);
+        if (oldH) oldH.boltId = null;
+        b.pins = [];
+        b.holeId = h.id; h.boltId = b.id;
+        b.tx = h.x; b.ty = h.y;
+        attachPinsForBolt(b);
+        selectedBoltId = null;
+        moves++;
+        AudioFX.screwIn();
+        setStatus('');
+        updateHUD();
+      } else {
+        selectedBoltId = null;
+        AudioFX.screwIn();
+      }
+    }
+  }
+
+  function nearestBolt(wx, wy, maxD) {
+    let best = null, bd = maxD;
+    for (const b of bolts) {
+      if (b.extracted) continue;
+      const d = Math.hypot(b.x - wx, b.y - wy);
+      if (d < bd) { bd = d; best = b; }
+    }
+    return best;
+  }
+  function nearestHole(wx, wy, maxD) {
+    let best = null, bd = maxD;
+    for (const h of holes) {
+      const d = Math.hypot(h.x - wx, h.y - wy);
+      if (d < bd) { bd = d; best = h; }
+    }
+    return best;
+  }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const cx = ((e.clientX - rect.left) / rect.width) * 360;
+    const cy = ((e.clientY - rect.top) / rect.height) * 480;
+    const [wx, wy] = toWorld(cx, cy);
+    handleBoardTap(wx, wy);
+  });
+
+  // ===== Boosters & UI Wiring =====
+  function fmtTime(s) { return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
+  function setStatus(msg) {
+    const banner = document.getElementById('statusBanner');
+    const txt = document.getElementById('statusText');
+    const cancel = document.getElementById('btnCancelMode');
+    txt.textContent = msg || 'Unbolt every layered beam so all planks drop clear.';
+    if (activeMode !== 'normal') {
+      banner.style.background = '#BF402E'; banner.style.color = '#FFF';
+      cancel.classList.remove('hidden');
+    } else {
+      banner.style.background = ''; banner.style.color = '';
+      cancel.classList.add('hidden');
+    }
+  }
+
+  function updateHUD() {
+    const rem = planks.filter(p => !p.cleared).length;
+    document.getElementById('hudBadge').textContent = currentBP.isDaily ? 'Daily Zen' : `Level ${currentBP.number}`;
+    document.getElementById('hudBadge').style.background = currentBP.isDaily ? '#5C7D57' : '#BF402E';
+    document.getElementById('hudChapter').textContent = currentBP.chapterName;
+    document.getElementById('hudTitle').textContent = currentBP.title;
+    document.getElementById('hudSubtitle').textContent = currentBP.subtitle;
+    document.getElementById('statPlanks').textContent = `${rem}/${planks.length}`;
+    document.getElementById('statMoves').textContent = moves;
+    document.getElementById('statTime').textContent = fmtTime(elapsed);
+    document.getElementById('coinPill').textContent = `${coins} Coins`;
+
+    const mech = [];
+    if (currentBP.holes.some(h => h.initiallyLocked)) mech.push('<span title="Keys & Locks">🔑</span>');
+    if (currentBP.planks.some(p => p.material === 'kurogane')) mech.push('<span title="Forged Iron">🛡</span>');
+    if (currentBP.bolts.some(b => b.frostCount > 0)) mech.push('<span title="Frosted Bolts">❄</span>');
+    document.getElementById('hudMechanics').innerHTML = mech.join('');
+
+    document.querySelectorAll('.booster-btn').forEach(btn => {
+      const tool = btn.dataset.tool;
+      btn.querySelector('.count').textContent = boosters[tool];
+      const armed = activeMode === tool;
+      btn.style.borderColor = armed ? '#BF402E' : '';
+      btn.style.background = armed ? 'rgba(191,64,46,0.14)' : '';
+    });
+  }
+
+  document.querySelectorAll('.booster-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (isWon) return;
+      const tool = btn.dataset.tool;
+      if (boosters[tool] <= 0) {
+        if (coins >= 25) { coins -= 25; boosters[tool] += 2; AudioFX.chime(2); updateHUD(); }
+        else { AudioFX.blocked(); setStatus('Not enough Zen Coins — clear a level to earn more!'); }
+        return;
+      }
+      if (tool === 'undo') {
+        if (!undoStack.length) { AudioFX.blocked(); return; }
+        boosters.undo--; boostersUsed++;
+        restoreSnapshot(undoStack.pop());
+        AudioFX.unscrew(); setStatus('Rewound last move.');
+      } else if (tool === 'drill' || tool === 'extract') {
+        activeMode = (activeMode === tool) ? 'normal' : tool;
+        selectedBoltId = null; hintPair = null;
+        AudioFX.chime(0);
+        setStatus(activeMode === 'drill' ? 'Tap open bare wood on the board to drill a new socket.' : (activeMode === 'extract' ? 'Tap any unfrosted brass bolt to extract it permanently.' : ''));
+        updateHUD();
+      } else if (tool === 'hint') {
+        const openHoles = holes.filter(isHoleOpen);
+        const movable = bolts.filter(b => !b.extracted && b.frostCount === 0);
+        if (!openHoles.length || !movable.length) {
+          AudioFX.blocked(); setStatus('No open move left — try Drill or Extract!'); return;
+        }
+        const dst = openHoles[0];
+        let bestB = movable[0], bestS = -999;
+        for (const b of movable) {
+          let sc = b.pins.length ? 0 : -50;
+          for (const pin of b.pins) {
+            const p = planks.find(x => x.id === pin.plankId);
+            if (!p || p.cleared) continue;
+            const cnt = getPinsForPlank(p.id).length;
+            if (cnt <= 1) sc += p.spec.keyTargetHoleId ? 1000 : 500;
+            else if (cnt === 2) sc += 120;
+            else sc += 30;
+          }
+          if (sc > bestS) { bestS = sc; bestB = b; }
+        }
+        boosters.hint--; boostersUsed++;
+        hintPair = { boltId: bestB.id, holeId: dst.id };
+        AudioFX.chime(3);
+        setStatus('Move the highlighted brass bolt to the glowing golden socket.');
+        updateHUD();
+      }
+    });
+  });
+
+  document.getElementById('btnCancelMode').addEventListener('click', () => {
+    activeMode = 'normal'; setStatus(''); updateHUD();
+  });
+
+  // Level dropdown
+  const levelSelect = document.getElementById('levelSelect');
+  LEVELS.forEach((lv, i) => {
+    const opt = document.createElement('option');
+    opt.value = i;
+    opt.textContent = `Lv.${lv.number} · ${lv.title} (${lv.chapterName.split('·')[0].trim()})`;
+    levelSelect.appendChild(opt);
+  });
+  levelSelect.addEventListener('change', () => {
+    currentIdx = parseInt(levelSelect.value, 10);
+    loadBlueprint(LEVELS[currentIdx]);
+  });
+
+  document.getElementById('btnDaily').addEventListener('click', () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const seed = [...today].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) >>> 0, 7);
+    const base = LEVELS[3 + (seed % (LEVELS.length - 3))];
+    const daily = {
+      ...base,
+      isDaily: true,
+      title: 'Daily Zen',
+      chapterName: `${today} UTC`,
+      subtitle: `Mirrored edition of ${base.title}`,
+      holes: base.holes.map(h => ({ ...h, x: -h.x })),
+      planks: base.planks.map(p => ({
+        ...p, x: -p.x, rotation: -p.rotation,
+        localHoles: p.localHoles.map(([lx, ly]) => [-lx, ly]),
+        rects: p.rects.map(([rx, ry, rw, rh]) => [-rx, ry, rw, rh])
+      }))
+    };
+    loadBlueprint(daily);
+  });
+
+  document.getElementById('btnRestart').addEventListener('click', () => { AudioFX.unscrew(); loadBlueprint(currentBP); });
+  document.getElementById('btnWinReplay').addEventListener('click', () => { AudioFX.unscrew(); loadBlueprint(currentBP); });
+  document.getElementById('btnWinNext').addEventListener('click', () => {
+    currentIdx = (currentIdx + 1) % LEVELS.length;
+    levelSelect.value = currentIdx;
+    loadBlueprint(LEVELS[currentIdx]);
+  });
+
+  document.getElementById('themeSelect').addEventListener('change', (e) => { themeKey = e.target.value; });
+  document.getElementById('btnSound').addEventListener('click', (e) => {
+    AudioFX.enabled = !AudioFX.enabled;
+    e.target.textContent = AudioFX.enabled ? 'SFX: On' : 'SFX: Off';
+  });
+
+  // iPhone Portrait vs iPad Workbench Toggle
+  function setLayout(mode) {
+    const wb = document.getElementById('workbench');
+    const stage = document.getElementById('stageWrap');
+    const insp = document.getElementById('inspectorPanel');
+    const bGrid = document.getElementById('boosterGrid');
+    const bPhone = document.getElementById('btnLayoutPhone');
+    const bPad = document.getElementById('btnLayoutPad');
+    if (mode === 'ipad') {
+      wb.className = 'flex flex-col md:flex-row items-center md:items-start justify-center gap-6';
+      stage.className = 'relative flex justify-center w-full max-w-[430px]';
+      insp.className = 'w-full md:w-[320px] space-y-3 shrink-0';
+      bGrid.className = 'grid grid-cols-2 gap-2.5';
+      bPad.style.background = '#BF402E'; bPad.style.color = '#FFF';
+      bPhone.style.background = 'transparent'; bPhone.style.color = '';
+    } else {
+      wb.className = 'flex flex-col items-center gap-4';
+      stage.className = 'relative flex justify-center w-full max-w-[380px]';
+      insp.className = 'w-full max-w-[380px] space-y-3';
+      bGrid.className = 'grid grid-cols-4 gap-2';
+      bPhone.style.background = '#BF402E'; bPhone.style.color = '#FFF';
+      bPad.style.background = 'transparent'; bPad.style.color = '';
+    }
+  }
+  document.getElementById('btnLayoutPhone').addEventListener('click', () => setLayout('iphone'));
+  document.getElementById('btnLayoutPad').addEventListener('click', () => setLayout('ipad'));
+  setLayout(window.innerWidth >= 760 ? 'ipad' : 'iphone');
+
+  timerHandle = setInterval(() => {
+    if (!isWon) { elapsed++; document.getElementById('statTime').textContent = fmtTime(elapsed); }
+  }, 1000);
+
+  loadBlueprint(LEVELS[0]);
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
