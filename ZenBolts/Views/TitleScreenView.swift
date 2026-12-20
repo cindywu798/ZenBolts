@@ -169,9 +169,10 @@ struct TitleScreenView: View {
 
     private var actionColumn: some View {
         let nextLevel = LevelCatalog.level(number: store.highestUnlockedLevel)
+        let nightmareLevel = LevelCatalog.level(number: store.nextNightmareLevel)
         let dailyLevel = LevelCatalog.dailyLevel()
 
-        return VStack(spacing: 14) {
+        return VStack(spacing: 12) {
             // Primary Play Button
             Button {
                 SoundManager.shared.playUnscrew()
@@ -192,9 +193,54 @@ struct TitleScreenView: View {
                         .font(.system(size: 18, weight: .bold))
                 }
                 .padding(.horizontal, 20)
-                .padding(.vertical, 16)
+                .padding(.vertical, 15)
             }
             .buttonStyle(ZenPrimaryButtonStyle(fill: ZenPalette.urushiRed))
+
+            // Nightmare Trial Quick-Entry Card (Chapters V & VI — Open Immediately!)
+            Button {
+                SoundManager.shared.playUnscrew()
+                HapticsManager.shared.boltLift()
+                onPlayLevel(nightmareLevel)
+            } label: {
+                HStack(spacing: 14) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(Color(red: 0.16, green: 0.13, blue: 0.12))
+                            .frame(width: 44, height: 44)
+                        Image(systemName: "flame.fill")
+                            .font(.system(size: 20, weight: .bold))
+                            .foregroundColor(Color(red: 0.96, green: 0.42, blue: 0.25))
+                    }
+
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 6) {
+                            Text("Nightmare Trial")
+                                .font(.system(size: 16, weight: .bold, design: .rounded))
+                                .foregroundColor(primaryText)
+                            Text("Lv. \(nightmareLevel.number)")
+                                .font(.system(size: 11, weight: .bold, design: .rounded))
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(Capsule().fill(Color(red: 0.62, green: 0.14, blue: 0.12)))
+                        }
+                        Text("\(nightmareLevel.title) · \(store.nightmareClearedCount)/18 Expert & Devil")
+                            .font(.system(size: 12, weight: .medium, design: .rounded))
+                            .foregroundColor(secondaryText)
+                            .lineLimit(1)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(secondaryText)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 13)
+                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(cardFill))
+                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(ZenPalette.urushiRed.opacity(0.45), lineWidth: 1.4))
+            }
+            .buttonStyle(.plain)
 
             // Daily Zen UTC Challenge Card
             Button {
@@ -236,7 +282,7 @@ struct TitleScreenView: View {
                         .foregroundColor(secondaryText)
                 }
                 .padding(.horizontal, 16)
-                .padding(.vertical, 14)
+                .padding(.vertical, 13)
                 .background(
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
                         .fill(cardFill)
@@ -254,7 +300,7 @@ struct TitleScreenView: View {
                     icon: "square.grid.2x2.fill",
                     tint: ZenPalette.aizomeIndigo,
                     title: "Chapters",
-                    subtitle: "\(store.clearedLevelCount)/36 Cleared",
+                    subtitle: "\(store.clearedLevelCount)/\(store.totalLevels) Cleared",
                     action: {
                         SoundManager.shared.playSoftChime()
                         onOpenChapters()

@@ -112,17 +112,23 @@ struct LevelSelectView: View {
 
     private func chapterPill(_ chapter: ChapterInfo) -> some View {
         let isSelected = chapter.id == selectedChapterId
+        let activeFill = chapter.isMasterTier ? Color(red: 0.45, green: 0.10, blue: 0.10) : ZenPalette.urushiRed
         return Button {
             SoundManager.shared.playSoftChime()
             withAnimation(.easeInOut(duration: 0.2)) {
                 selectedChapterId = chapter.id
             }
         } label: {
-            HStack(spacing: 8) {
+            HStack(spacing: 7) {
                 Text(chapter.roman)
                     .font(.system(size: 13, weight: .bold, design: .serif))
                     .frame(width: 24, height: 24)
-                    .background(Circle().fill(isSelected ? Color.white.opacity(0.22) : ZenPalette.brassGold.opacity(0.18)))
+                    .background(Circle().fill(isSelected ? Color.white.opacity(0.22) : (chapter.isMasterTier ? ZenPalette.urushiRed.opacity(0.18) : ZenPalette.brassGold.opacity(0.18))))
+                if chapter.isMasterTier {
+                    Image(systemName: "flame.fill")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(isSelected ? Color(red: 1.0, green: 0.72, blue: 0.42) : ZenPalette.urushiRed)
+                }
                 Text(chapter.title)
                     .font(.system(size: 14, weight: .semibold, design: .rounded))
                     .lineLimit(1)
@@ -130,8 +136,8 @@ struct LevelSelectView: View {
             .foregroundColor(isSelected ? .white : primaryText)
             .padding(.horizontal, 14)
             .padding(.vertical, 9)
-            .background(Capsule().fill(isSelected ? ZenPalette.urushiRed : cardFill))
-            .overlay(Capsule().stroke(isSelected ? Color.clear : cardBorder, lineWidth: 1))
+            .background(Capsule().fill(isSelected ? activeFill : cardFill))
+            .overlay(Capsule().stroke(isSelected ? Color.clear : (chapter.isMasterTier ? ZenPalette.urushiRed.opacity(0.42) : cardBorder), lineWidth: 1))
         }
         .buttonStyle(.plain)
     }
@@ -146,10 +152,10 @@ struct LevelSelectView: View {
                         .foregroundColor(ZenPalette.urushiRed)
                     Text(chapter.mechanicBadge)
                         .font(.system(size: 11, weight: .bold, design: .rounded))
-                        .foregroundColor(ZenPalette.aizomeIndigo)
+                        .foregroundColor(chapter.isMasterTier ? .white : ZenPalette.aizomeIndigo)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
-                        .background(Capsule().fill(ZenPalette.aizomeIndigo.opacity(0.14)))
+                        .background(Capsule().fill(chapter.isMasterTier ? Color(red: 0.62, green: 0.14, blue: 0.12) : ZenPalette.aizomeIndigo.opacity(0.14)))
                 }
                 Text(chapter.title)
                     .font(.system(size: 22, weight: .bold, design: .serif))
@@ -174,13 +180,15 @@ struct LevelSelectView: View {
         }
         .padding(18)
         .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(cardFill))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(cardBorder, lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(chapter.isMasterTier ? ZenPalette.urushiRed.opacity(0.45) : cardBorder, lineWidth: chapter.isMasterTier ? 1.5 : 1))
     }
 
     private func levelCell(_ bp: LevelBlueprint) -> some View {
         let unlocked = store.isLevelUnlocked(bp.number)
         let record = store.records[bp.number]
-        let isNext = bp.number == store.highestUnlockedLevel
+        let isNext = (bp.number == store.highestUnlockedLevel)
+            || (bp.number == store.highestMasterLevel)
+            || (bp.number == store.highestAbyssLevel)
 
         return Button {
             guard unlocked else {

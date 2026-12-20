@@ -30,7 +30,7 @@ struct SettingsSheetView: View {
                     HStack {
                         Text("Levels Cleared")
                         Spacer()
-                        Text("\(store.clearedLevelCount) / 36")
+                        Text("\(store.clearedLevelCount) / \(store.totalLevels)")
                             .foregroundColor(.secondary)
                     }
                     HStack {

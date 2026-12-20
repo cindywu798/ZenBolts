@@ -1475,19 +1475,36 @@ final class ZenPhysicsScene: SKScene, SKPhysicsContactDelegate {
         return best
     }
 
+    private func detectDeadlock() -> Bool {
+        guard !victoryTriggered else { return false }
+        let alivePlanks = planks.values.filter { !$0.isCleared }
+        guard !alivePlanks.isEmpty else { return false }
+        // If any plank has 0 pins and is currently moving/falling, wait before declaring deadlock
+        for p in alivePlanks {
+            if let v = p.node.physicsBody?.velocity, hypot(v.dx, v.dy) > 18.0 {
+                return false
+            }
+        }
+        let openExists = holes.values.contains { isHoleAvailableForBolt($0) }
+        let movableBoltExists = bolts.values.contains { !$0.isExtracted && $0.frostCount == 0 }
+        return !openExists || !movableBoltExists
+    }
+
     private func emitHUD() {
         let remaining = planks.values.filter { !$0.isCleared }.count
+        let deadlocked = detectDeadlock()
+        let banner = statusMessage ?? (deadlocked ? "Deadlock — No legal moves left. Try Undo, Drill, Extract, or Restart." : nil)
         let state = GameHUDState(
             moves: movesCount,
             remainingPlanks: remaining,
             totalPlanks: blueprint.planks.count,
             canUndo: !undoStack.isEmpty,
             activeMode: activeMode,
-            statusBanner: statusMessage,
+            statusBanner: banner,
             hasMovedOnce: hasMovedOnce,
             boostersUsed: boostersUsed,
             isWon: victoryTriggered,
-            isBlockedHint: false
+            isDeadlocked: deadlocked
         )
         DispatchQueue.main.async { [weak self] in
             self?.onHUDChanged?(state)

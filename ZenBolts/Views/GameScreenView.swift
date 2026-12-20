@@ -398,14 +398,15 @@ struct GameScreenView: View {
         }()
 
         if let bannerText = text {
+            let isAlert = (activeMode != .normal) || controller.hud.isDeadlocked
             HStack(spacing: 10) {
-                Image(systemName: activeMode == .normal ? "hand.point.up.left.fill" : (activeMode == .drill ? "circle.dotted.and.circle" : "wrench.and.screwdriver"))
+                Image(systemName: controller.hud.isDeadlocked ? "exclamationmark.triangle.fill" : (activeMode == .normal ? "hand.point.up.left.fill" : (activeMode == .drill ? "circle.dotted.and.circle" : "wrench.and.screwdriver")))
                     .font(.system(size: 13, weight: .bold))
-                    .foregroundColor(activeMode == .normal ? ZenPalette.brassGold : .white)
+                    .foregroundColor(isAlert ? .white : ZenPalette.brassGold)
 
                 Text(bannerText)
                     .font(.system(size: 12, weight: .semibold, design: .rounded))
-                    .foregroundColor(activeMode == .normal ? primaryText : .white)
+                    .foregroundColor(isAlert ? .white : primaryText)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
 
@@ -426,11 +427,11 @@ struct GameScreenView: View {
             .padding(.vertical, 9)
             .background(
                 RoundedRectangle(cornerRadius: 13, style: .continuous)
-                    .fill(activeMode == .normal ? cardFill : ZenPalette.urushiRed)
+                    .fill(isAlert ? (controller.hud.isDeadlocked ? Color(red: 0.58, green: 0.14, blue: 0.12) : ZenPalette.urushiRed) : cardFill)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 13, style: .continuous)
-                    .stroke(activeMode == .normal ? ZenPalette.brassGold.opacity(0.45) : Color.clear, lineWidth: 1)
+                    .stroke(isAlert ? Color.clear : ZenPalette.brassGold.opacity(0.45), lineWidth: 1)
             )
         }
     }
@@ -596,7 +597,7 @@ struct GameScreenView: View {
                             SoundManager.shared.playSoftChime()
                             onOpenChapters()
                         } label: {
-                            Text(isCampaignEnd ? "All 36 Levels Mastered · Chapters" : "Explore Chapters")
+                            Text(isCampaignEnd ? "All 54 Levels Mastered · Chapters" : "Explore Chapters")
                                 .font(.system(size: 16, weight: .bold, design: .rounded))
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 14)
@@ -762,6 +763,9 @@ struct GameScreenView: View {
     private var levelBadgeTitle: String {
         if controller.blueprint.isDaily {
             return "Daily Zen"
+        }
+        if let badge = controller.blueprint.difficultyBadge {
+            return "Level \(controller.blueprint.number) · \(badge)"
         }
         return "Level \(controller.blueprint.number)"
     }

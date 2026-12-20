@@ -121,6 +121,18 @@ struct LevelBlueprint: Identifiable, Hashable {
     var hasFrost: Bool {
         bolts.contains { $0.frostCount > 0 }
     }
+
+    var isNightmare: Bool {
+        chapter >= 5
+    }
+
+    var difficultyBadge: String? {
+        switch chapter {
+        case 5: return "Expert"
+        case 6: return "Nightmare"
+        default: return nil
+        }
+    }
 }
 
 // MARK: - Chapters & Themes
@@ -132,6 +144,8 @@ struct ChapterInfo: Identifiable, Hashable {
     let subtitle: String
     let mechanicBadge: String
     let levelRange: ClosedRange<Int>
+
+    var isMasterTier: Bool { id >= 5 }
 
     static let all: [ChapterInfo] = [
         ChapterInfo(
@@ -165,6 +179,22 @@ struct ChapterInfo: Identifiable, Hashable {
             subtitle: "Shatter frosted bolts by releasing surrounding timber.",
             mechanicBadge: "Frosted Bolts",
             levelRange: 28...36
+        ),
+        ChapterInfo(
+            id: 5,
+            roman: "V",
+            title: "Master's Crucible",
+            subtitle: "Razor-thin 2-socket openings, buried sockets, and interlocking traps.",
+            mechanicBadge: "Expert",
+            levelRange: 37...45
+        ),
+        ChapterInfo(
+            id: 6,
+            roman: "VI",
+            title: "Abyssal Joinery",
+            subtitle: "Up to 12 beams, 18 bolts, and 6-layer frost chains — zero wasted moves.",
+            mechanicBadge: "Nightmare",
+            levelRange: 46...54
         )
     ]
 }
@@ -264,7 +294,7 @@ struct GameHUDState: Equatable {
     var hasMovedOnce: Bool = false
     var boostersUsed: Int = 0
     var isWon: Bool = false
-    var isBlockedHint: Bool = false
+    var isDeadlocked: Bool = false
 }
 
 enum ActiveInteractionMode: Equatable {

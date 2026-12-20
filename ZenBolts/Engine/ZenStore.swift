@@ -1,10 +1,13 @@
 import Foundation
 import SwiftUI
 
-/// Persistent game state, progress, coins, boosters, daily streak, and theme unlocks.
+/// Persistent game state, progress across Standard (1-36) + Master/Nightmare (37-54) tracks,
+/// coins, boosters, daily streak, and theme unlocks.
 @MainActor
 final class ZenStore: ObservableObject {
-    @Published var highestUnlockedLevel: Int
+    @Published var highestUnlockedLevel: Int       // Standard Campaign: 1...36
+    @Published var highestMasterLevel: Int         // Chapter V Crucible: 37...45 (open immediately!)
+    @Published var highestAbyssLevel: Int          // Chapter VI Abyssal: 46...54 (open immediately!)
     @Published var records: [Int: LevelRecord]
     @Published var zenCoins: Int
     @Published var undoCount: Int
@@ -28,6 +31,8 @@ final class ZenStore: ObservableObject {
 
     private enum Keys {
         static let highestLevel = "ZenBolts.highestLevel"
+        static let highestMaster = "ZenBolts.highestMaster"
+        static let highestAbyss = "ZenBolts.highestAbyss"
         static let records = "ZenBolts.records.v1"
         static let zenCoins = "ZenBolts.zenCoins"
         static let undoCount = "ZenBolts.undoCount"
@@ -44,6 +49,8 @@ final class ZenStore: ObservableObject {
         let isInit = defaults.bool(forKey: Keys.initialized)
         if !isInit {
             self.highestUnlockedLevel = 1
+            self.highestMasterLevel = 37
+            self.highestAbyssLevel = 46
             self.records = [:]
             self.zenCoins = 120
             self.undoCount = 6
@@ -55,7 +62,9 @@ final class ZenStore: ObservableObject {
             self.dailyStreak = 0
             defaults.set(true, forKey: Keys.initialized)
         } else {
-            self.highestUnlockedLevel = max(1, defaults.integer(forKey: Keys.highestLevel))
+            self.highestUnlockedLevel = max(1, min(36, defaults.integer(forKey: Keys.highestLevel)))
+            self.highestMasterLevel = max(37, min(45, defaults.integer(forKey: Keys.highestMaster)))
+            self.highestAbyssLevel = max(46, min(54, defaults.integer(forKey: Keys.highestAbyss)))
             if let data = defaults.data(forKey: Keys.records),
                let decoded = try? JSONDecoder().decode([Int: LevelRecord].self, from: data) {
                 self.records = decoded
@@ -89,16 +98,31 @@ final class ZenStore: ObservableObject {
 
     // MARK: - Computed Metrics
 
+    var totalLevels: Int {
+        LevelCatalog.campaign.count
+    }
+
     var totalStars: Int {
         records.values.reduce(0) { $0 + $1.stars }
     }
 
     var maxStars: Int {
-        LevelCatalog.campaign.count * 3
+        totalLevels * 3
     }
 
     var clearedLevelCount: Int {
         records.count
+    }
+
+    var nightmareClearedCount: Int {
+        (37...54).filter { records[$0] != nil }.count
+    }
+
+    var nextNightmareLevel: Int {
+        if highestMasterLevel <= 45 && records[45] == nil {
+            return highestMasterLevel
+        }
+        return highestAbyssLevel
     }
 
     var todayDateKey: String {
@@ -114,7 +138,13 @@ final class ZenStore: ObservableObject {
     }
 
     func isLevelUnlocked(_ number: Int) -> Bool {
-        number <= highestUnlockedLevel
+        if number <= 36 {
+            return number <= highestUnlockedLevel
+        } else if number <= 45 {
+            return number <= highestMasterLevel
+        } else {
+            return number <= highestAbyssLevel
+        }
     }
 
     func isThemeUnlocked(_ theme: BoardTheme) -> Bool {
@@ -189,11 +219,10 @@ final class ZenStore: ObservableObject {
         seconds: Int,
         boostersUsed: Int
     ) -> CompletionReward {
-        // Meaningful 1-3 star rating
         let stars: Int
         if moves <= blueprint.parMoves && seconds <= blueprint.parSeconds && boostersUsed <= 1 {
             stars = 3
-        } else if moves <= blueprint.parMoves + 4 && boostersUsed <= 2 {
+        } else if moves <= blueprint.parMoves + 5 && boostersUsed <= 2 {
             stars = 2
         } else {
             stars = 1
@@ -236,22 +265,36 @@ final class ZenStore: ObservableObject {
         }
 
         var unlockedNext: Int? = nil
-        if blueprint.number >= highestUnlockedLevel && blueprint.number < LevelCatalog.campaign.count {
-            highestUnlockedLevel = blueprint.number + 1
-            unlockedNext = highestUnlockedLevel
+        if blueprint.number <= 36 {
+            if blueprint.number >= highestUnlockedLevel && blueprint.number < 36 {
+                highestUnlockedLevel = blueprint.number + 1
+                unlockedNext = highestUnlockedLevel
+            }
+        } else if blueprint.number <= 45 {
+            if blueprint.number >= highestMasterLevel && blueprint.number < 45 {
+                highestMasterLevel = blueprint.number + 1
+                unlockedNext = highestMasterLevel
+            }
+        } else {
+            if blueprint.number >= highestAbyssLevel && blueprint.number < totalLevels {
+                highestAbyssLevel = blueprint.number + 1
+                unlockedNext = highestAbyssLevel
+            }
         }
 
-        let coinsEarned = isFirstClear ? (25 + stars * 10) : (10 + stars * 3)
+        let tierBonus = blueprint.isNightmare ? 30 : 0
+        let coinsEarned = isFirstClear ? (25 + tierBonus + stars * 12) : (10 + stars * 4)
         zenCoins += coinsEarned
 
-        // Generous chapter milestone bonus boosters on first clear
         if isFirstClear && blueprint.number % 3 == 0 {
             undoCount += 1
             hintCount += 1
         }
-        if isFirstClear && blueprint.number % 9 == 0 {
+        if isFirstClear && (blueprint.number % 9 == 0 || blueprint.isNightmare) {
             drillCount += 1
-            extractCount += 1
+            if blueprint.number % 3 == 0 {
+                extractCount += 1
+            }
         }
 
         save()
@@ -283,6 +326,8 @@ final class ZenStore: ObservableObject {
 
     func resetAllProgress() {
         highestUnlockedLevel = 1
+        highestMasterLevel = 37
+        highestAbyssLevel = 46
         records = [:]
         zenCoins = 120
         undoCount = 6
@@ -297,6 +342,8 @@ final class ZenStore: ObservableObject {
 
     private func save() {
         defaults.set(highestUnlockedLevel, forKey: Keys.highestLevel)
+        defaults.set(highestMasterLevel, forKey: Keys.highestMaster)
+        defaults.set(highestAbyssLevel, forKey: Keys.highestAbyss)
         if let data = try? JSONEncoder().encode(records) {
             defaults.set(data, forKey: Keys.records)
         }
