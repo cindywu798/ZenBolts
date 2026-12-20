@@ -3,12 +3,20 @@ import UIKit
 
 /// Full 2D rigid-body Wood Nuts & Bolts physics engine running on SpriteKit (60/120fps).
 /// Logical coordinate space: 360 x 480 centered at (0, 0), +Y up.
+///
+/// Collision Bitmask Layout (32-bit):
+/// - Bits  0...11 : Unique per-plank category bits (up to 12 planks per level)
+/// - Bits 12...29 : Unique per-bolt static peg collider bits (up to 18 bolts per level)
+/// - Bit       30 : Open-bottom U-shaped board side/top walls
 final class ZenPhysicsScene: SKScene, SKPhysicsContactDelegate {
 
     static let boardSize = CGSize(width: 360, height: 480)
-    private static let wallCategory: UInt32 = 1 << 8
+    private static let wallCategory: UInt32 = 1 << 30
+    private static let allPlanksMask: UInt32 = 0x0000_0FFF
+    private static let allBoltsMask: UInt32 = 0x3FFF_F000
+    private static let boltColliderRadius: CGFloat = 11.2
     private static let holeAlignTolerance: CGFloat = 15.5
-    private static let boltClearanceRadius: CGFloat = 9.0
+    private static let boltClearanceRadius: CGFloat = 10.0
     private static let touchHitRadius: CGFloat = 25.0
 
     // MARK: - Live Runtime State Types
@@ -45,6 +53,7 @@ final class ZenPhysicsScene: SKScene, SKPhysicsContactDelegate {
 
     private final class LiveBolt {
         let id: String
+        let slotIndex: Int
         var holeId: String
         var frostCount: Int
         var isExtracted: Bool = false
@@ -53,35 +62,53 @@ final class ZenPhysicsScene: SKScene, SKPhysicsContactDelegate {
         let headSprite: SKSpriteNode
         let frostSprite: SKSpriteNode
         let frostLabel: SKLabelNode
+        /// Static physical brass peg protruding from the pegboard so unpinned planks physically collide & rest on it!
+        let pegNode: SKNode
         var joints: [(plankId: String, joint: SKPhysicsJointPin)] = []
+        /// Set of plank IDs that currently have physical solid collision enabled with this bolt.
+        var collidingPlankIds: Set<String> = []
+
+        var categoryBit: UInt32 {
+            UInt32(1) << UInt32(12 + min(17, max(0, slotIndex)))
+        }
 
         init(
             id: String,
+            slotIndex: Int,
             holeId: String,
             frostCount: Int,
             container: SKNode,
             headSprite: SKSpriteNode,
             frostSprite: SKSpriteNode,
-            frostLabel: SKLabelNode
+            frostLabel: SKLabelNode,
+            pegNode: SKNode
         ) {
             self.id = id
+            self.slotIndex = slotIndex
             self.holeId = holeId
             self.frostCount = frostCount
             self.container = container
             self.headSprite = headSprite
             self.frostSprite = frostSprite
             self.frostLabel = frostLabel
+            self.pegNode = pegNode
         }
     }
 
     private final class LivePlank {
         let spec: PlankSpec
+        let slotIndex: Int
         let node: SKSpriteNode
         var keyBadgeNode: SKSpriteNode?
         var isCleared: Bool = false
 
-        init(spec: PlankSpec, node: SKSpriteNode, keyBadgeNode: SKSpriteNode?) {
+        var categoryBit: UInt32 {
+            UInt32(1) << UInt32(min(11, max(0, slotIndex)))
+        }
+
+        init(spec: PlankSpec, slotIndex: Int, node: SKSpriteNode, keyBadgeNode: SKSpriteNode?) {
             self.spec = spec
+            self.slotIndex = slotIndex
             self.node = node
             self.keyBadgeNode = keyBadgeNode
         }
@@ -119,7 +146,7 @@ final class ZenPhysicsScene: SKScene, SKPhysicsContactDelegate {
 
     var onHUDChanged: ((GameHUDState) -> Void)?
     var onConsumeBooster: ((BoosterTool) -> Bool)?
-    var onVictory: ((Int, Int) -> Void)? // (moves, boostersUsed)
+    var onVictory: ((Int, Int) -> Void)?
 
     private var blueprint: LevelBlueprint
     private var boardTheme: BoardTheme
@@ -127,13 +154,13 @@ final class ZenPhysicsScene: SKScene, SKPhysicsContactDelegate {
     private var boardBackgroundNode: SKSpriteNode?
     private let boardAnchorNode = SKNode()
     private var hintOverlayNode: SKNode?
-    private var drillBannerReticle: SKShapeNode?
 
     private var holes: [String: LiveHole] = [:]
     private var holeOrder: [String] = []
     private var bolts: [String: LiveBolt] = [:]
     private var boltOrder: [String] = []
     private var planks: [String: LivePlank] = [:]
+    private var plankOrder: [String] = []
 
     private var selectedBoltId: String?
     private var activeMode: ActiveInteractionMode = .normal
@@ -188,11 +215,7 @@ final class ZenPhysicsScene: SKScene, SKPhysicsContactDelegate {
     }
 
     func setInteractionMode(_ mode: ActiveInteractionMode) {
-        if activeMode == mode {
-            activeMode = .normal
-        } else {
-            activeMode = mode
-        }
+        activeMode = (activeMode == mode) ? .normal : mode
         deselectBolt(animated: true)
         clearHintOverlay()
         switch activeMode {
@@ -261,6 +284,7 @@ final class ZenPhysicsScene: SKScene, SKPhysicsContactDelegate {
         bolts.removeAll()
         boltOrder.removeAll()
         planks.removeAll()
+        plankOrder.removeAll()
         undoStack.removeAll()
 
         selectedBoltId = nil
@@ -275,28 +299,25 @@ final class ZenPhysicsScene: SKScene, SKPhysicsContactDelegate {
 
         setupBoardAndWalls()
 
-        // 1. Create board holes
         for hSpec in blueprint.holes {
             createHoleNode(id: hSpec.id, at: hSpec.cgPoint, isLocked: hSpec.initiallyLocked, isDrilled: false)
         }
 
-        // 2. Create planks with compound Box2D physics bodies
-        for pSpec in blueprint.planks {
-            createPlankNode(spec: pSpec, position: CGPoint(x: pSpec.x, y: pSpec.y), rotation: CGFloat(pSpec.rotation))
+        for (idx, pSpec) in blueprint.planks.enumerated() {
+            createPlankNode(spec: pSpec, slotIndex: idx, position: CGPoint(x: pSpec.x, y: pSpec.y), rotation: CGFloat(pSpec.rotation))
         }
 
-        // 3. Create brass bolts and pin all aligned planks
-        for bSpec in blueprint.bolts {
-            createBoltNode(id: bSpec.id, holeId: bSpec.holeId, frostCount: bSpec.frostCount)
+        for (idx, bSpec) in blueprint.bolts.enumerated() {
+            createBoltNode(id: bSpec.id, slotIndex: idx, holeId: bSpec.holeId, frostCount: bSpec.frostCount)
         }
 
         attachAllBoltPinJoints()
+        rebuildAllCollisionMasks(forceRecompute: true)
         refreshOpenHoleHighlights()
         emitHUD()
     }
 
     private func setupBoardAndWalls() {
-        // Pegboard visual backdrop
         let bgTex = ZenTextureFactory.shared.pegboardTexture(theme: boardTheme, size: size)
         let bg = SKSpriteNode(texture: bgTex, size: size)
         bg.position = .zero
@@ -304,7 +325,6 @@ final class ZenPhysicsScene: SKScene, SKPhysicsContactDelegate {
         addChild(bg)
         boardBackgroundNode = bg
 
-        // Static board pin-joint anchor
         boardAnchorNode.position = .zero
         let anchorBody = SKPhysicsBody(circleOfRadius: 4)
         anchorBody.isDynamic = false
@@ -324,7 +344,7 @@ final class ZenPhysicsScene: SKScene, SKPhysicsContactDelegate {
         let wallsBody = SKPhysicsBody(edgeChainFrom: wallPath)
         wallsBody.isDynamic = false
         wallsBody.categoryBitMask = ZenPhysicsScene.wallCategory
-        wallsBody.collisionBitMask = 0xFF
+        wallsBody.collisionBitMask = ZenPhysicsScene.allPlanksMask
         wallsBody.restitution = 0.2
         wallNode.physicsBody = wallsBody
         addChild(wallNode)
@@ -363,7 +383,7 @@ final class ZenPhysicsScene: SKScene, SKPhysicsContactDelegate {
         holeOrder.append(id)
     }
 
-    private func createPlankNode(spec: PlankSpec, position: CGPoint, rotation: CGFloat) {
+    private func createPlankNode(spec: PlankSpec, slotIndex: Int, position: CGPoint, rotation: CGFloat) {
         let (tex, anchor) = ZenTextureFactory.shared.plankTexture(for: spec)
         let node = SKSpriteNode(texture: tex)
         node.anchorPoint = anchor
@@ -372,7 +392,6 @@ final class ZenPhysicsScene: SKScene, SKPhysicsContactDelegate {
         node.zPosition = CGFloat(spec.zLayer * 10 + 10)
         node.name = "plank:\(spec.id)"
 
-        // Physics body matching exact sub-rectangles
         let body: SKPhysicsBody
         if spec.rects.count == 1, let r = spec.rects.first {
             body = SKPhysicsBody(
@@ -389,18 +408,18 @@ final class ZenPhysicsScene: SKScene, SKPhysicsContactDelegate {
             body = SKPhysicsBody(bodies: subBodies)
         }
 
-        let layerBit: UInt32 = 1 << UInt32(max(0, min(5, spec.zLayer)))
+        let plankBit: UInt32 = UInt32(1) << UInt32(min(11, max(0, slotIndex)))
         body.isDynamic = true
         body.affectedByGravity = true
         body.allowsRotation = true
         body.density = spec.material.density
-        body.friction = 0.36
-        body.restitution = 0.16
-        body.linearDamping = 0.18
-        body.angularDamping = 0.44
-        body.categoryBitMask = layerBit
-        body.collisionBitMask = layerBit | ZenPhysicsScene.wallCategory
-        body.contactTestBitMask = layerBit
+        body.friction = 0.28
+        body.restitution = 0.14
+        body.linearDamping = 0.16
+        body.angularDamping = 0.40
+        body.categoryBitMask = plankBit
+        body.collisionBitMask = ZenPhysicsScene.wallCategory
+        body.contactTestBitMask = ZenPhysicsScene.allPlanksMask | ZenPhysicsScene.allBoltsMask
         node.physicsBody = body
 
         var keyBadge: SKSpriteNode? = nil
@@ -409,7 +428,6 @@ final class ZenPhysicsScene: SKScene, SKPhysicsContactDelegate {
                 texture: ZenTextureFactory.shared.brassKeyMedallionTexture(),
                 size: CGSize(width: 24, height: 24)
             )
-            // Place key medallion neatly at center or clear midpoint between holes
             badge.position = bestKeyBadgeLocalPosition(for: spec)
             badge.zPosition = 2
             node.addChild(badge)
@@ -417,11 +435,11 @@ final class ZenPhysicsScene: SKScene, SKPhysicsContactDelegate {
         }
 
         addChild(node)
-        planks[spec.id] = LivePlank(spec: spec, node: node, keyBadgeNode: keyBadge)
+        planks[spec.id] = LivePlank(spec: spec, slotIndex: slotIndex, node: node, keyBadgeNode: keyBadge)
+        plankOrder.append(spec.id)
     }
 
     private func bestKeyBadgeLocalPosition(for spec: PlankSpec) -> CGPoint {
-        // Prefer (0, 0) if not sitting directly on a plank hole; otherwise offset slightly along primary arm
         let originClear = spec.localHoles.allSatisfy { hypot($0.x, $0.y) > 20.0 }
         if originClear { return .zero }
         if spec.localHoles.count >= 2 {
@@ -432,10 +450,10 @@ final class ZenPhysicsScene: SKScene, SKPhysicsContactDelegate {
                 return mid
             }
         }
-        return CGPoint(x: 0, y: 0)
+        return .zero
     }
 
-    private func createBoltNode(id: String, holeId: String, frostCount: Int) {
+    private func createBoltNode(id: String, slotIndex: Int, holeId: String, frostCount: Int) {
         guard let hole = holes[holeId] else { return }
         hole.occupyingBoltId = id
 
@@ -466,23 +484,38 @@ final class ZenPhysicsScene: SKScene, SKPhysicsContactDelegate {
         frostLabel.zPosition = 4
         frostLabel.isHidden = (frostCount <= 0)
         container.addChild(frostLabel)
-
         addChild(container)
+
+        // Solid static circular peg collider protruding from the board so falling/swinging planks cannot pass through bolts!
+        let pegNode = SKNode()
+        pegNode.position = hole.position
+        pegNode.name = "bolt:\(id)"
+        let pegBody = SKPhysicsBody(circleOfRadius: ZenPhysicsScene.boltColliderRadius)
+        pegBody.isDynamic = false
+        pegBody.friction = 0.22
+        pegBody.restitution = 0.12
+        pegBody.categoryBitMask = UInt32(1) << UInt32(12 + min(17, max(0, slotIndex)))
+        pegBody.collisionBitMask = 0
+        pegBody.contactTestBitMask = ZenPhysicsScene.allPlanksMask
+        pegNode.physicsBody = pegBody
+        addChild(pegNode)
 
         let live = LiveBolt(
             id: id,
+            slotIndex: slotIndex,
             holeId: holeId,
             frostCount: frostCount,
             container: container,
             headSprite: head,
             frostSprite: frostSprite,
-            frostLabel: frostLabel
+            frostLabel: frostLabel,
+            pegNode: pegNode
         )
         bolts[id] = live
         boltOrder.append(id)
     }
 
-    // MARK: - Pin Joint Management
+    // MARK: - Pin Joint & Exact Solid Bolt Collision Filtering
 
     private func attachAllBoltPinJoints() {
         for bid in boltOrder {
@@ -496,8 +529,8 @@ final class ZenPhysicsScene: SKScene, SKPhysicsContactDelegate {
         guard let hole = holes[bolt.holeId], let anchorBody = boardAnchorNode.physicsBody else { return }
         detachPinJoints(for: bolt)
 
-        for plank in planks.values where !plank.isCleared {
-            guard let plankBody = plank.node.physicsBody else { continue }
+        for pid in plankOrder {
+            guard let plank = planks[pid], !plank.isCleared, let plankBody = plank.node.physicsBody else { continue }
             if plankHasAlignedHole(plank, atWorldPoint: hole.position) {
                 let pin = SKPhysicsJointPin.joint(withBodyA: anchorBody, bodyB: plankBody, anchor: hole.position)
                 pin.frictionTorque = 0.08
@@ -508,23 +541,90 @@ final class ZenPhysicsScene: SKScene, SKPhysicsContactDelegate {
     }
 
     private func detachPinJoints(for bolt: LiveBolt) {
-        let affectedPlankIds = bolt.joints.map { $0.plankId }
         for entry in bolt.joints {
             physicsWorld.remove(entry.joint)
         }
         bolt.joints.removeAll()
+    }
 
-        // Wake affected planks immediately so gravity swings or drops them with zero sleep lag
-        for pid in affectedPlankIds {
-            if let plank = planks[pid], !plank.isCleared, let body = plank.node.physicsBody {
-                body.isResting = false
-                // Gentle micro-impulse breaks symmetric horizontal equilibrium cleanly
-                let pinCount = remainingPinCount(forPlankId: pid)
-                if pinCount <= 1 {
-                    body.applyImpulse(CGVector(dx: 0, dy: -0.6))
-                    if pinCount == 1 {
-                        body.applyAngularImpulse(0.0008)
+    /// Recomputes exact per-plank & per-bolt collision masks so:
+    /// 1. Same-layer planks collide solidly with each other.
+    /// 2. Every installed brass bolt physically blocks & supports every plank it does NOT pin
+    ///    (once clear of the plank body so Box2D never experiences penetration explosions!).
+    private func rebuildAllCollisionMasks(forceRecompute: Bool) {
+        // Precompute same-layer plank masks
+        var plankMasks: [String: UInt32] = [:]
+        for pid in plankOrder {
+            guard let p = planks[pid], !p.isCleared else { continue }
+            var mask: UInt32 = ZenPhysicsScene.wallCategory
+            for otherId in plankOrder where otherId != pid {
+                if let other = planks[otherId], !other.isCleared, other.spec.zLayer == p.spec.zLayer {
+                    mask |= other.categoryBit
+                }
+            }
+            plankMasks[pid] = mask
+        }
+
+        // Pair every active bolt with every active plank
+        for bid in boltOrder {
+            guard let bolt = bolts[bid] else { continue }
+            if bolt.isExtracted {
+                bolt.collidingPlankIds.removeAll()
+                bolt.pegNode.physicsBody?.categoryBitMask = 0
+                bolt.pegNode.physicsBody?.collisionBitMask = 0
+                continue
+            }
+
+            let pinnedIds = Set(bolt.joints.map { $0.plankId })
+            if forceRecompute {
+                bolt.collidingPlankIds.removeAll()
+            } else {
+                // Remove any newly pinned or cleared planks immediately
+                bolt.collidingPlankIds.subtract(pinnedIds)
+            }
+
+            let pegPos = bolt.pegNode.position
+            var boltMask: UInt32 = 0
+
+            for pid in plankOrder {
+                guard let plank = planks[pid], !plank.isCleared else { continue }
+                if pinnedIds.contains(pid) { continue }
+
+                if bolt.collidingPlankIds.contains(pid) {
+                    // Already solid & colliding — keep solid!
+                    boltMask |= plank.categoryBit
+                    plankMasks[pid, default: ZenPhysicsScene.wallCategory] |= bolt.categoryBit
+                } else {
+                    // Enable solid collision as soon as bolt circle is clear of plank's solid OBB
+                    let d = distanceFromPlankOBB(plank, toWorldPoint: pegPos)
+                    if d >= ZenPhysicsScene.boltColliderRadius - 0.5 {
+                        bolt.collidingPlankIds.insert(pid)
+                        boltMask |= plank.categoryBit
+                        plankMasks[pid, default: ZenPhysicsScene.wallCategory] |= bolt.categoryBit
                     }
+                }
+            }
+
+            bolt.pegNode.physicsBody?.categoryBitMask = bolt.categoryBit
+            bolt.pegNode.physicsBody?.collisionBitMask = boltMask
+        }
+
+        // Apply final collision masks to every plank body
+        for pid in plankOrder {
+            guard let plank = planks[pid], !plank.isCleared else { continue }
+            plank.node.physicsBody?.collisionBitMask = plankMasks[pid] ?? ZenPhysicsScene.wallCategory
+        }
+    }
+
+    private func wakeAllActivePlanks() {
+        for pid in plankOrder {
+            guard let plank = planks[pid], !plank.isCleared, let body = plank.node.physicsBody else { continue }
+            body.isResting = false
+            let pins = remainingPinCount(forPlankId: pid)
+            if pins <= 1 {
+                body.applyImpulse(CGVector(dx: 0, dy: -0.45))
+                if pins == 1 {
+                    body.applyAngularImpulse(0.0006)
                 }
             }
         }
@@ -551,6 +651,20 @@ final class ZenPhysicsScene: SKScene, SKPhysicsContactDelegate {
         return CGPoint(x: dx * c - dy * s, y: dx * s + dy * c)
     }
 
+    private func distanceFromPlankOBB(_ plank: LivePlank, toWorldPoint pt: CGPoint) -> CGFloat {
+        let local = worldToPlankLocal(pt, plank: plank)
+        var minDist = CGFloat.greatestFiniteMagnitude
+        for r in plank.spec.rects {
+            let halfW = CGFloat(r.width) / 2.0 - 1.0
+            let halfH = CGFloat(r.height) / 2.0 - 1.0
+            let cx = max(CGFloat(r.x) - halfW, min(local.x, CGFloat(r.x) + halfW))
+            let cy = max(CGFloat(r.y) - halfH, min(local.y, CGFloat(r.y) + halfH))
+            let d = hypot(local.x - cx, local.y - cy)
+            if d < minDist { minDist = d }
+        }
+        return minDist
+    }
+
     private func plankHasAlignedHole(_ plank: LivePlank, atWorldPoint pt: CGPoint) -> Bool {
         let local = worldToPlankLocal(pt, plank: plank)
         for h in plank.spec.localHoles {
@@ -565,15 +679,7 @@ final class ZenPhysicsScene: SKScene, SKPhysicsContactDelegate {
         if !ignoreAlignedHoles && plankHasAlignedHole(plank, atWorldPoint: pt) {
             return false
         }
-        let local = worldToPlankLocal(pt, plank: plank)
-        let pad = ZenPhysicsScene.boltClearanceRadius
-        for r in plank.spec.rects {
-            if abs(local.x - CGFloat(r.x)) <= CGFloat(r.width) / 2.0 + pad &&
-               abs(local.y - CGFloat(r.y)) <= CGFloat(r.height) / 2.0 + pad {
-                return true
-            }
-        }
-        return false
+        return distanceFromPlankOBB(plank, toWorldPoint: pt) <= ZenPhysicsScene.boltClearanceRadius
     }
 
     private func isHoleAvailableForBolt(_ hole: LiveHole) -> Bool {
@@ -603,11 +709,9 @@ final class ZenPhysicsScene: SKScene, SKPhysicsContactDelegate {
     }
 
     private func handleNormalTap(at pt: CGPoint) {
-        // 1. Did user tap an existing bolt?
         if let tappedBolt = nearestBolt(to: pt, maxDist: ZenPhysicsScene.touchHitRadius) {
             clearHintOverlay()
             if tappedBolt.frostCount > 0 {
-                // Frozen bolt shakes gently and refuses unscrewing
                 shakeNode(tappedBolt.container)
                 statusMessage = "Frosted bolt — drop \(tappedBolt.frostCount) more plank\(tappedBolt.frostCount == 1 ? "" : "s") to thaw!"
                 SoundManager.shared.playBlockedThud()
@@ -617,12 +721,10 @@ final class ZenPhysicsScene: SKScene, SKPhysicsContactDelegate {
             }
 
             if selectedBoltId == tappedBolt.id {
-                // Put it back down calmly
                 deselectBolt(animated: true)
                 SoundManager.shared.playScrewIn()
                 HapticsManager.shared.boltFasten()
             } else {
-                // Switch selection to tapped bolt
                 deselectBolt(animated: true)
                 selectBolt(tappedBolt)
                 SoundManager.shared.playUnscrew()
@@ -634,12 +736,9 @@ final class ZenPhysicsScene: SKScene, SKPhysicsContactDelegate {
             return
         }
 
-        // 2. If a bolt is currently lifted, check if user tapped an empty board hole!
         if let selId = selectedBoltId, let bolt = bolts[selId] {
             if let targetHole = nearestHole(to: pt, maxDist: ZenPhysicsScene.touchHitRadius + 4.0) {
-                if targetHole.occupyingBoltId != nil {
-                    return
-                }
+                if targetHole.occupyingBoltId != nil { return }
                 if targetHole.isLocked {
                     shakeNode(targetHole.lockNode)
                     pulseErrorRing(at: targetHole.position)
@@ -658,12 +757,10 @@ final class ZenPhysicsScene: SKScene, SKPhysicsContactDelegate {
                     return
                 }
 
-                // VALID MOVE!
                 clearHintOverlay()
                 moveBolt(bolt, to: targetHole)
                 return
             } else {
-                // Tapping open background puts selected bolt back smoothly
                 deselectBolt(animated: true)
                 SoundManager.shared.playScrewIn()
                 refreshOpenHoleHighlights()
@@ -673,7 +770,6 @@ final class ZenPhysicsScene: SKScene, SKPhysicsContactDelegate {
     }
 
     private func handleDrillTap(at pt: CGPoint) {
-        // Must stay cleanly inside pegboard timber area
         guard abs(pt.x) <= 152, abs(pt.y) <= 206 else {
             pulseErrorRing(at: pt)
             statusMessage = "Tap inside the Hinoki pegboard to drill a socket."
@@ -683,7 +779,6 @@ final class ZenPhysicsScene: SKScene, SKPhysicsContactDelegate {
             return
         }
 
-        // Must not overlap existing sockets
         for hole in holes.values {
             if hypot(hole.position.x - pt.x, hole.position.y - pt.y) < 34.0 {
                 pulseErrorRing(at: pt)
@@ -695,7 +790,6 @@ final class ZenPhysicsScene: SKScene, SKPhysicsContactDelegate {
             }
         }
 
-        // Cannot drill through forged iron or any currently covering plank
         for plank in planks.values where !plank.isCleared {
             if plankBlocksPoint(plank, worldPoint: pt, ignoreAlignedHoles: true) {
                 pulseErrorRing(at: pt)
@@ -768,6 +862,8 @@ final class ZenPhysicsScene: SKScene, SKPhysicsContactDelegate {
         }
         detachPinJoints(for: bolt)
         bolt.isExtracted = true
+        rebuildAllCollisionMasks(forceRecompute: false)
+        wakeAllActivePlanks()
 
         let burstPos = bolt.container.position
         spawnParticles(at: burstPos, color: UIColor(red: 0.95, green: 0.78, blue: 0.34, alpha: 1), count: 16)
@@ -827,25 +923,25 @@ final class ZenPhysicsScene: SKScene, SKPhysicsContactDelegate {
     private func moveBolt(_ bolt: LiveBolt, to targetHole: LiveHole) {
         pushSnapshot()
 
-        let oldHoleId = bolt.holeId
-        if let oldHole = holes[oldHoleId] {
+        if let oldHole = holes[bolt.holeId] {
             oldHole.occupyingBoltId = nil
         }
 
-        // Release old pin joints -> gravity acts immediately!
         detachPinJoints(for: bolt)
 
         bolt.holeId = targetHole.id
         targetHole.occupyingBoltId = bolt.id
+        bolt.pegNode.position = targetHole.position
+        bolt.collidingPlankIds.removeAll()
         selectedBoltId = nil
         movesCount += 1
         hasMovedOnce = true
         statusMessage = nil
 
-        // Attach new pin joints if any plank hole aligns with targetHole
         attachPinJoints(for: bolt)
+        rebuildAllCollisionMasks(forceRecompute: false)
+        wakeAllActivePlanks()
 
-        // Smooth glide + screw-down animation
         bolt.headSprite.texture = ZenTextureFactory.shared.brassBoltTexture(selected: false)
         bolt.container.zPosition = 180
         bolt.container.removeAllActions()
@@ -857,12 +953,10 @@ final class ZenPhysicsScene: SKScene, SKPhysicsContactDelegate {
         ]))
 
         bolt.headSprite.removeAllActions()
-        bolt.headSprite.run(SKAction.sequence([
-            SKAction.group([
-                SKAction.moveTo(y: 0.0, duration: 0.16),
-                SKAction.scale(to: 1.0, duration: 0.16),
-                SKAction.rotate(byAngle: .pi * 1.1, duration: 0.16)
-            ])
+        bolt.headSprite.run(SKAction.group([
+            SKAction.moveTo(y: 0.0, duration: 0.16),
+            SKAction.scale(to: 1.0, duration: 0.16),
+            SKAction.rotate(byAngle: .pi * 1.1, duration: 0.16)
         ]))
 
         SoundManager.shared.playScrewIn()
@@ -877,7 +971,9 @@ final class ZenPhysicsScene: SKScene, SKPhysicsContactDelegate {
         super.update(currentTime)
         guard !victoryTriggered else { return }
 
-        // Detect fallen planks cleanly off the open bottom
+        // Enable solid bolt collision for any plank that just swung clear of an unpinned bolt
+        rebuildAllCollisionMasks(forceRecompute: false)
+
         var newlyCleared: [LivePlank] = []
         for plank in planks.values where !plank.isCleared {
             if plank.node.position.y < -275 || abs(plank.node.position.x) > 290 {
@@ -889,11 +985,11 @@ final class ZenPhysicsScene: SKScene, SKPhysicsContactDelegate {
             for plank in newlyCleared {
                 handlePlankCleared(plank)
             }
+            rebuildAllCollisionMasks(forceRecompute: false)
             refreshOpenHoleHighlights()
             emitHUD()
         }
 
-        // Live-refresh golden open-hole rings while a bolt is lifted (in case a swinging plank clears a hole!)
         if selectedBoltId != nil && (currentTime - lastHighlightRefresh) > 0.12 {
             lastHighlightRefresh = currentTime
             refreshOpenHoleHighlights()
@@ -905,7 +1001,6 @@ final class ZenPhysicsScene: SKScene, SKPhysicsContactDelegate {
         let exitX = max(-150, min(150, plank.node.position.x))
         let exitPoint = CGPoint(x: exitX, y: -230)
 
-        // Detach any stray joints referencing this plank
         for bolt in bolts.values {
             bolt.joints.removeAll { entry in
                 if entry.plankId == plank.spec.id {
@@ -914,6 +1009,7 @@ final class ZenPhysicsScene: SKScene, SKPhysicsContactDelegate {
                 }
                 return false
             }
+            bolt.collidingPlankIds.remove(plank.spec.id)
         }
 
         plank.node.removeFromParent()
@@ -924,17 +1020,14 @@ final class ZenPhysicsScene: SKScene, SKPhysicsContactDelegate {
         HapticsManager.shared.plankCleared()
         fallenCount += 1
 
-        // 1. Key Unlock Trigger!
         if let targetHoleId = plank.spec.keyTargetHoleId,
            let targetHole = holes[targetHoleId],
            targetHole.isLocked {
             unlockHoleWithFlyingKey(from: exitPoint, targetHole: targetHole)
         }
 
-        // 2. Thaw Frosted Bolts!
         thawAllFrostedBolts()
 
-        // 3. Check Victory!
         let remaining = planks.values.filter { !$0.isCleared }.count
         if remaining == 0 {
             victoryTriggered = true
@@ -1029,8 +1122,8 @@ final class ZenPhysicsScene: SKScene, SKPhysicsContactDelegate {
 
     func didBegin(_ contact: SKPhysicsContact) {
         let impulse = contact.collisionImpulse
-        guard impulse > 1.2 else { return }
-        let intensity = min(1.0, Double(impulse / 18.0))
+        guard impulse > 1.1 else { return }
+        let intensity = min(1.0, Double(impulse / 16.0))
 
         let isMetal = isMetalBody(contact.bodyA) || isMetalBody(contact.bodyB)
         if isMetal {
@@ -1038,7 +1131,7 @@ final class ZenPhysicsScene: SKScene, SKPhysicsContactDelegate {
         } else {
             SoundManager.shared.playWoodClack(intensity: intensity)
         }
-        if impulse > 4.0 {
+        if impulse > 3.5 {
             HapticsManager.shared.woodImpact(intensity: CGFloat(intensity))
         }
     }
@@ -1104,6 +1197,7 @@ final class ZenPhysicsScene: SKScene, SKPhysicsContactDelegate {
         bolts.removeAll()
         boltOrder.removeAll()
         planks.removeAll()
+        plankOrder.removeAll()
 
         movesCount = snap.moves
         fallenCount = snap.fallenCount
@@ -1117,36 +1211,36 @@ final class ZenPhysicsScene: SKScene, SKPhysicsContactDelegate {
         }
 
         let specById = Dictionary(uniqueKeysWithValues: blueprint.planks.map { ($0.id, $0) })
-        for ps in snap.planks where !ps.isCleared {
-            if let spec = specById[ps.id] {
-                createPlankNode(spec: spec, position: ps.position, rotation: ps.rotation)
-            }
-        }
-        // Keep cleared planks represented as cleared for counts
-        for ps in snap.planks where ps.isCleared {
-            if let spec = specById[ps.id] {
+        for (idx, ps) in snap.planks.enumerated() {
+            guard let spec = specById[ps.id] else { continue }
+            if !ps.isCleared {
+                createPlankNode(spec: spec, slotIndex: idx, position: ps.position, rotation: ps.rotation)
+            } else {
                 let dummy = SKSpriteNode()
-                let live = LivePlank(spec: spec, node: dummy, keyBadgeNode: nil)
+                let live = LivePlank(spec: spec, slotIndex: idx, node: dummy, keyBadgeNode: nil)
                 live.isCleared = true
                 planks[ps.id] = live
+                plankOrder.append(ps.id)
             }
         }
 
-        for bs in snap.bolts {
+        for (idx, bs) in snap.bolts.enumerated() {
             if !bs.isExtracted {
-                createBoltNode(id: bs.id, holeId: bs.holeId, frostCount: bs.frostCount)
+                createBoltNode(id: bs.id, slotIndex: idx, holeId: bs.holeId, frostCount: bs.frostCount)
             } else {
-                // Keep extracted bolt record for future snapshots
                 let dummy = SKNode()
                 dummy.isHidden = true
+                let pegDummy = SKNode()
                 let live = LiveBolt(
                     id: bs.id,
+                    slotIndex: idx,
                     holeId: bs.holeId,
                     frostCount: bs.frostCount,
                     container: dummy,
                     headSprite: SKSpriteNode(),
                     frostSprite: SKSpriteNode(),
-                    frostLabel: SKLabelNode()
+                    frostLabel: SKLabelNode(),
+                    pegNode: pegDummy
                 )
                 live.isExtracted = true
                 bolts[bs.id] = live
@@ -1155,6 +1249,7 @@ final class ZenPhysicsScene: SKScene, SKPhysicsContactDelegate {
         }
 
         attachAllBoltPinJoints()
+        rebuildAllCollisionMasks(forceRecompute: true)
         refreshOpenHoleHighlights()
     }
 
@@ -1167,19 +1262,15 @@ final class ZenPhysicsScene: SKScene, SKPhysicsContactDelegate {
         let movableBolts = boltOrder.compactMap { bolts[$0] }.filter { !$0.isExtracted && $0.frostCount == 0 }
         guard !movableBolts.isEmpty else { return nil }
 
-        // Choose cleanest destination hole (not aligned with any alive plank)
+        // Prefer parking holes high up or clear of alive planks so they don't obstruct falling beams!
         let sortedDestinations = openHoles.sorted { a, b in
             let aHits = planks.values.filter { !$0.isCleared && plankHasAlignedHole($0, atWorldPoint: a.position) }.count
             let bHits = planks.values.filter { !$0.isCleared && plankHasAlignedHole($0, atWorldPoint: b.position) }.count
-            return aHits < bHits
+            if aHits != bHits { return aHits < bHits }
+            return a.position.y > b.position.y
         }
         guard let bestDest = sortedDestinations.first else { return nil }
 
-        // Score each movable bolt:
-        // +1000 if removing it immediately drops a key-bearing plank
-        // +500  if removing it immediately drops any plank
-        // +100  per plank it touches with 2 remaining pins
-        // +25   per plank it touches overall
         var bestBolt: LiveBolt?
         var bestScore = Int.min
 
@@ -1187,7 +1278,12 @@ final class ZenPhysicsScene: SKScene, SKPhysicsContactDelegate {
             var score = 0
             let touchedPlankIds = Set(bolt.joints.map { $0.plankId })
             if touchedPlankIds.isEmpty {
-                score = -50 // already sitting in a spare socket
+                // Moving a spare bolt that is blocking a freed resting plank!
+                let pos = bolt.pegNode.position
+                let blocksFreePlank = planks.values.contains { p in
+                    !p.isCleared && remainingPinCount(forPlankId: p.spec.id) == 0 && distanceFromPlankOBB(p, toWorldPoint: pos) < 20.0
+                }
+                score = blocksFreePlank ? 750 : -50
             } else {
                 for pid in touchedPlankIds {
                     guard let plank = planks[pid], !plank.isCleared else { continue }
@@ -1199,6 +1295,8 @@ final class ZenPhysicsScene: SKScene, SKPhysicsContactDelegate {
                     } else {
                         score += 35
                     }
+                    // Slight bonus for clearing lower bolts first so upper beams have a clear drop path!
+                    if bolt.pegNode.position.y < 0 { score += 30 }
                 }
             }
             if score > bestScore {
@@ -1221,7 +1319,6 @@ final class ZenPhysicsScene: SKScene, SKPhysicsContactDelegate {
         let srcPos = bolt.container.position
         let dstPos = targetHole.position
 
-        // Pulsing gold rings on source bolt and target hole
         for pos in [srcPos, dstPos] {
             let ring = SKShapeNode(circleOfRadius: 21)
             ring.position = pos
@@ -1235,7 +1332,6 @@ final class ZenPhysicsScene: SKScene, SKPhysicsContactDelegate {
             overlay.addChild(ring)
         }
 
-        // Smooth curved guiding arc
         let path = CGMutablePath()
         let mid = CGPoint(x: (srcPos.x + dstPos.x) / 2.0, y: max(srcPos.y, dstPos.y) + 34.0)
         path.move(to: srcPos)

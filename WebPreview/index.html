@@ -158,6 +158,7 @@
   const AudioFX = (() => {
     let ctx = null;
     let enabled = true;
+    let lastClack = 0;
     const scale = [587.33, 659.25, 783.99, 880.0, 987.77, 1174.66];
     function ensure() {
       if (!enabled) return null;
@@ -174,7 +175,7 @@
       osc.frequency.setValueAtTime(f1, now);
       osc.frequency.exponentialRampToValueAtTime(Math.max(40, f2), now + dur);
       g.gain.setValueAtTime(0.001, now);
-      g.gain.linearRampToValueAtTime(vol, now + 0.01);
+      g.gain.linearRampToValueAtTime(vol, now + 0.008);
       g.gain.exponentialRampToValueAtTime(0.0008, now + dur);
       osc.connect(g); g.connect(c.destination);
       osc.start(now); osc.stop(now + dur + 0.02);
@@ -187,6 +188,20 @@
       blocked() { tone(185, 110, 0.08, 0.16, 'triangle'); },
       drill() { tone(260, 680, 0.17, 0.14, 'sawtooth'); },
       extract() { tone(950, 440, 0.11, 0.14, 'triangle'); },
+      clack(intensity = 0.6, metal = false) {
+        const now = performance.now();
+        if (now - lastClack < 75) return;
+        lastClack = now;
+        const vol = Math.max(0.04, Math.min(0.16, intensity * 0.16));
+        if (metal) {
+          tone(250, 220, 0.12, vol, 'triangle');
+          tone(640, 590, 0.08, vol * 0.5, 'sine');
+        } else {
+          const jitter = 0.94 + Math.random() * 0.12;
+          tone(370 * jitter, 310 * jitter, 0.055, vol, 'sine');
+          tone(920 * jitter, 740 * jitter, 0.035, vol * 0.45, 'triangle');
+        }
+      },
       chime(idx) {
         const f = scale[idx % scale.length];
         tone(f, f * 1.002, 0.42, 0.15, 'sine');
@@ -265,6 +280,17 @@
     return { id, shape: 'tBar', material, zLayer, x: wx, y: wy, rotation: rot, localHoles, worldHoles,
       rects, keyTarget: opts.keyTarget || null };
   }
+  function specSolidHitsCircle(ps, hx, hy, r = 11.0) {
+    const dx = hx - ps.x, dy = hy - ps.y;
+    const c = Math.cos(-ps.rotation), s = Math.sin(-ps.rotation);
+    const lx = dx * c - dy * s, ly = dx * s + dy * c;
+    for (const [rx, ry, rw, rh] of ps.rects) {
+      const cx = Math.max(rx - rw / 2, Math.min(lx, rx + rw / 2));
+      const cy = Math.max(ry - rh / 2, Math.min(ly, ry + rh / 2));
+      if (Math.hypot(lx - cx, ly - cy) < r) return true;
+    }
+    return false;
+  }
   function buildBlueprint(number, chapter, chapterName, title, subtitle, planks, extraHoles, lockedCoords = [], frostMap = []) {
     const holes = [];
     const findOrAdd = (pt, locked = false) => {
@@ -288,6 +314,19 @@
     for (const p of planks) {
       if (p.keyTarget && p.keyTarget.startsWith('lock')) {
         p.keyTargetHoleId = lockedIds[parseInt(p.keyTarget.slice(4), 10)];
+      }
+    }
+    // Auto-align shared bolt holes wherever an initial bolt passes through an overlapping plank
+    for (const hid of boltIds) {
+      const h = holes.find(x => x.id === hid);
+      for (const p of planks) {
+        const hasHole = p.worldHoles.some(([wx, wy]) => Math.hypot(wx - h.x, wy - h.y) <= 13.0);
+        if (!hasHole && specSolidHitsCircle(p, h.x, h.y, 11.0)) {
+          const dx = h.x - p.x, dy = h.y - p.y;
+          const c = Math.cos(-p.rotation), s = Math.sin(-p.rotation);
+          p.worldHoles.push([h.x, h.y]);
+          p.localHoles.push([dx * c - dy * s, dx * s + dy * c]);
+        }
       }
     }
     const bolts = boltIds.map((hid, idx) => {
@@ -401,13 +440,13 @@
   ];
 
   const MATERIALS = {
-    hinoki:   { top: '#E6CA9E', bot: '#CCA673', grain: 'rgba(138,98,52,0.20)', border: '#8A6138' },
-    cedar:    { top: '#D19461', bot: '#AD6E3D', grain: 'rgba(98,52,22,0.22)', border: '#6B3B1C' },
-    walnut:   { top: '#875E3D', bot: '#613D26', grain: 'rgba(42,22,10,0.30)', border: '#3D2414' },
-    urushi:   { top: '#CC4D38', bot: '#992E21', grain: 'rgba(245,165,120,0.14)', border: '#611A12' },
-    indigo:   { top: '#456985', bot: '#2E475E', grain: 'rgba(180,215,240,0.14)', border: '#1C2E40' },
-    matcha:   { top: '#789673', bot: '#577352', grain: 'rgba(220,238,210,0.16)', border: '#364D33' },
-    kurogane: { top: '#5C636B', bot: '#363B40', grain: 'rgba(235,240,245,0.15)', border: '#1F2226', metal: true }
+    hinoki:   { top: '#E6CA9E', bot: '#CCA673', grain: 'rgba(138,98,52,0.20)', border: '#8A6138', density: 0.92 },
+    cedar:    { top: '#D19461', bot: '#AD6E3D', grain: 'rgba(98,52,22,0.22)', border: '#6B3B1C', density: 1.0 },
+    walnut:   { top: '#875E3D', bot: '#613D26', grain: 'rgba(42,22,10,0.30)', border: '#3D2414', density: 1.25 },
+    urushi:   { top: '#CC4D38', bot: '#992E21', grain: 'rgba(245,165,120,0.14)', border: '#611A12', density: 1.15 },
+    indigo:   { top: '#456985', bot: '#2E475E', grain: 'rgba(180,215,240,0.14)', border: '#1C2E40', density: 1.1 },
+    matcha:   { top: '#789673', bot: '#577352', grain: 'rgba(220,238,210,0.16)', border: '#364D33', density: 1.0 },
+    kurogane: { top: '#5C636B', bot: '#363B40', grain: 'rgba(235,240,245,0.15)', border: '#1F2226', density: 2.4, metal: true }
   };
 
   const THEMES = {
@@ -423,6 +462,8 @@
   canvas.width = 360 * DPR;
   canvas.height = 480 * DPR;
 
+  const BOLT_COLLIDER_R = 11.4;
+
   let currentIdx = 0;
   let currentBP = LEVELS[0];
   let themeKey = 'hinokiStudio';
@@ -437,7 +478,6 @@
   let moves = 0, fallenCount = 0, boostersUsed = 0, elapsed = 0, isWon = false;
   let timerHandle = null;
 
-  // Convert SpriteKit world (+Y up, center 0,0) <-> Canvas (origin top-left)
   const toCanvas = (x, y) => [180 + x, 240 - y];
   const toWorld = (cx, cy) => [cx - 180, 240 - cy];
 
@@ -451,17 +491,26 @@
     return [p.x + lx * c - ly * s, p.y + lx * s + ly * c];
   }
 
+  function distToPlankOBB(p, wx, wy) {
+    const [lx, ly] = worldToLocal(wx, wy, p);
+    let best = Infinity;
+    for (const [rx, ry, rw, rh] of p.spec.rects) {
+      const hw = rw / 2 - 1, hh = rh / 2 - 1;
+      const cx = Math.max(rx - hw, Math.min(lx, rx + hw));
+      const cy = Math.max(ry - hh, Math.min(ly, ry + hh));
+      const d = Math.hypot(lx - cx, ly - cy);
+      if (d < best) best = d;
+    }
+    return best;
+  }
+
   function plankHasAlignedHole(p, hx, hy) {
     const [lx, ly] = worldToLocal(hx, hy, p);
     return p.spec.localHoles.some(([px, py]) => Math.hypot(lx - px, ly - py) <= 15.5);
   }
   function plankBlocksPoint(p, hx, hy, ignoreHoles = false) {
     if (!ignoreHoles && plankHasAlignedHole(p, hx, hy)) return false;
-    const [lx, ly] = worldToLocal(hx, hy, p);
-    for (const [rx, ry, rw, rh] of p.spec.rects) {
-      if (Math.abs(lx - rx) <= rw / 2 + 9 && Math.abs(ly - ry) <= rh / 2 + 9) return true;
-    }
-    return false;
+    return distToPlankOBB(p, hx, hy) <= 10.0;
   }
   function isHoleOpen(h) {
     if (h.isLocked || h.boltId) return false;
@@ -469,6 +518,17 @@
       if (!p.cleared && plankBlocksPoint(p, h.x, h.y, false)) return false;
     }
     return true;
+  }
+
+  function computePlankInertia(ps) {
+    const dens = MATERIALS[ps.material].density || 1.0;
+    let totalMass = 0, totalI = 0;
+    for (const [rx, ry, rw, rh] of ps.rects) {
+      const m = (rw * rh / 1200) * dens;
+      totalMass += m;
+      totalI += m * ((rw * rw + rh * rh) / 12 + rx * rx + ry * ry);
+    }
+    return { mass: Math.max(1, totalMass), I: Math.max(500, totalI) };
   }
 
   function attachPinsForBolt(b) {
@@ -495,26 +555,47 @@
     return out;
   }
 
+  function refreshBoltColliders(forceRecompute = false) {
+    for (const b of bolts) {
+      if (b.extracted) { b.colliders.clear(); continue; }
+      const pinned = new Set(b.pins.map(pin => pin.plankId));
+      if (forceRecompute) b.colliders.clear();
+      else {
+        for (const pid of pinned) b.colliders.delete(pid);
+      }
+      for (const p of planks) {
+        if (p.cleared || pinned.has(p.id)) { b.colliders.delete(p.id); continue; }
+        if (!b.colliders.has(p.id)) {
+          if (distToPlankOBB(p, b.tx, b.ty) >= BOLT_COLLIDER_R - 0.5) {
+            b.colliders.add(p.id);
+          }
+        }
+      }
+    }
+  }
+
   function loadBlueprint(bp) {
     currentBP = bp;
     holes = bp.holes.map(h => ({ id: h.id, x: h.x, y: h.y, isLocked: h.initiallyLocked, boltId: null, drilled: false }));
-    planks = bp.planks.map(ps => ({
-      id: ps.id, spec: ps, x: ps.x, y: ps.y, rot: ps.rotation,
-      vx: 0, vy: 0, omega: 0, cleared: false
-    }));
+    planks = bp.planks.map(ps => {
+      const { mass, I } = computePlankInertia(ps);
+      return { id: ps.id, spec: ps, x: ps.x, y: ps.y, rot: ps.rotation,
+        vx: 0, vy: 0, omega: 0, mass, I, cleared: false };
+    });
     bolts = bp.bolts.map(bs => {
       const h = holes.find(x => x.id === bs.holeId);
       if (h) h.boltId = bs.id;
       return { id: bs.id, holeId: bs.holeId, frostCount: bs.frostCount, extracted: false,
-        x: h.x, y: h.y, tx: h.x, ty: h.y, lift: 0, spin: 0, pins: [] };
+        x: h.x, y: h.y, tx: h.x, ty: h.y, lift: 0, spin: 0, pins: [], colliders: new Set() };
     });
     bolts.forEach(attachPinsForBolt);
+    refreshBoltColliders(true);
     particles = []; flyingKeys = []; ripples = [];
     selectedBoltId = null; activeMode = 'normal'; hintPair = null; undoStack = [];
     moves = 0; fallenCount = 0; boostersUsed = 0; elapsed = 0; isWon = false;
     document.getElementById('victoryOverlay').classList.add('hidden');
     setStatus(bp.number === 1
-      ? 'Tap a brass bolt to unscrew it, then tap an open wooden socket.'
+      ? 'Tap a brass bolt, then tap an open socket. Lower bolts physically block & support planks!'
       : (bp.number === 10 ? 'Release the top key-inlaid beam to unlock the sealed brass socket.'
       : (bp.number === 28 ? 'Drop any beam to shatter the frost sealing the center bolt.' : bp.subtitle)));
     updateHUD();
@@ -540,9 +621,10 @@
       const h = holes.find(x => x.id === bs.holeId);
       if (h && !bs.extracted) h.boltId = bs.id;
       return { id: bs.id, holeId: bs.holeId, frostCount: bs.frostCount, extracted: bs.extracted,
-        x: h ? h.x : 0, y: h ? h.y : 0, tx: h ? h.x : 0, ty: h ? h.y : 0, lift: 0, spin: 0, pins: [] };
+        x: h ? h.x : 0, y: h ? h.y : 0, tx: h ? h.x : 0, ty: h ? h.y : 0, lift: 0, spin: 0, pins: [], colliders: new Set() };
     });
     bolts.forEach(attachPinsForBolt);
+    refreshBoltColliders(true);
     selectedBoltId = null; activeMode = 'normal'; hintPair = null;
     moves = snap.moves; fallenCount = snap.fallenCount;
     updateHUD();
@@ -567,7 +649,6 @@
     AudioFX.chime(fallenCount);
     fallenCount++;
 
-    // Key unlock flight!
     if (p.spec.keyTargetHoleId) {
       const th = holes.find(h => h.id === p.spec.keyTargetHoleId);
       if (th && th.isLocked) {
@@ -575,7 +656,6 @@
         flyingKeys.push({ sx: exitX, sy: -220, tx: th.x, ty: th.y, t: 0, hole: th });
       }
     }
-    // Frost thaw!
     let anyFrost = false, anyShatter = false;
     for (const b of bolts) {
       if (!b.extracted && b.frostCount > 0) {
@@ -587,7 +667,6 @@
     }
     if (anyFrost) AudioFX.frost(anyShatter);
 
-    // Check victory
     if (planks.every(x => x.cleared) && !isWon) {
       isWon = true;
       selectedBoltId = null; hintPair = null; activeMode = 'normal';
@@ -608,55 +687,171 @@
     updateHUD();
   }
 
-  // ===== Real-Time 2D Rigid-Body Pendulum & Gravity Physics Step =====
-  let lastTS = performance.now();
-  function stepPhysics(dt) {
-    const g = 580; // crisp weighty wooden gravity
-    for (const p of planks) {
-      if (p.cleared) continue;
-      const pins = getPinsForPlank(p.id);
-      const isIron = !!MATERIALS[p.spec.material].metal;
+  // ===== Real-Time 8-Substep 2D Rigid-Body Physics + Solid Bolt Collisions =====
+  function resolvePlankVsBolt(p, b, pins) {
+    const [lx, ly] = worldToLocal(b.tx, b.ty, p);
+    const isIron = !!MATERIALS[p.spec.material].metal;
+    const wc = Math.cos(p.rot), ws = Math.sin(p.rot);
 
-      if (pins.length >= 2) {
-        // Locked solidly by 2+ bolts
-        p.vx = 0; p.vy = 0; p.omega = 0;
+    for (const [rx, ry, rw, rh] of p.spec.rects) {
+      const hw = rw / 2 - 0.8, hh = rh / 2 - 0.8;
+      const clx = Math.max(rx - hw, Math.min(lx, rx + hw));
+      const cly = Math.max(ry - hh, Math.min(ly, ry + hh));
+      const dlx = lx - clx, dly = ly - cly;
+      const d = Math.hypot(dlx, dly);
+      if (d >= BOLT_COLLIDER_R) continue;
+
+      let nlx, nly, pen, contactLx = clx, contactLy = cly;
+      if (d > 0.001) {
+        // Normal points FROM bolt INTO plank (pushes plank away from bolt!)
+        nlx = -dlx / d;
+        nly = -dly / d;
+        pen = BOLT_COLLIDER_R - d;
+      } else {
+        // Bolt center penetrated inside rect — push out via shortest face
+        const dLeft = (lx - (rx - hw));
+        const dRight = ((rx + hw) - lx);
+        const dBot = (ly - (ry - hh));
+        const dTop = ((ry + hh) - ly);
+        const m = Math.min(dLeft, dRight, dBot, dTop);
+        if (m === dTop)       { nlx = 0; nly = -1; pen = m + BOLT_COLLIDER_R; contactLy = ry + hh; }
+        else if (m === dBot)  { nlx = 0; nly = 1;  pen = m + BOLT_COLLIDER_R; contactLy = ry - hh; }
+        else if (m === dRight){ nlx = -1; nly = 0; pen = m + BOLT_COLLIDER_R; contactLx = rx + hw; }
+        else                  { nlx = 1; nly = 0;  pen = m + BOLT_COLLIDER_R; contactLx = rx - hw; }
+      }
+
+      // Rotate normal & contact point into world space
+      const nx = nlx * wc - nly * ws;
+      const ny = nlx * ws + nly * wc;
+      const cwx = p.x + contactLx * wc - contactLy * ws;
+      const cwy = p.y + contactLx * ws + contactLy * wc;
+
+      if (pins.length === 0) {
+        // Free rigid body: positional separation + normal & friction impulse + angular torque!
+        const corr = Math.max(0, pen - 0.04) * 0.85;
+        p.x += nx * corr;
+        p.y += ny * corr;
+
+        const rxW = cwx - p.x, ryW = cwy - p.y;
+        const vpx = p.vx - p.omega * ryW;
+        const vpy = p.vy + p.omega * rxW;
+        const vn = vpx * nx + vpy * ny;
+
+        if (vn < 0) {
+          const rn = rxW * ny - ryW * nx;
+          const invM = 1 / p.mass, invI = 1 / p.I;
+          const e = (-vn > 60) ? 0.14 : 0.0;
+          const jn = -(1 + e) * vn / (invM + rn * rn * invI);
+
+          p.vx += jn * invM * nx;
+          p.vy += jn * invM * ny;
+          p.omega += rn * jn * invI;
+
+          // Coulomb tangential friction
+          const tx = -ny, ty = nx;
+          const vt = vpx * tx + vpy * ty;
+          const rt = rxW * ty - ryW * tx;
+          const mu = 0.24;
+          let jt = -vt / (invM + rt * rt * invI);
+          jt = Math.max(-mu * jn, Math.min(mu * jn, jt));
+          p.vx += jt * invM * tx;
+          p.vy += jt * invM * ty;
+          p.omega += rt * jt * invI;
+
+          if (-vn > 65) AudioFX.clack(Math.min(1, -vn / 320), isIron);
+        }
       } else if (pins.length === 1) {
-        // Authentic 1-bolt pendulum hinge!
+        // 1-bolt hinged pendulum: bolt below physically stops & supports the swinging plank!
         const pin = pins[0];
         const pivotX = pin.hole.x, pivotY = pin.hole.y;
-        const c = Math.cos(p.rot), s = Math.sin(p.rot);
-        // Vector from pivot to COM in world space
-        const rx = -(pin.lx * c - pin.ly * s);
-        const ry = -(pin.lx * s + pin.ly * c);
-        const rLen = Math.hypot(rx, ry);
-        if (rLen > 1.5) {
-          // Torque = r x F = rx * (-m*g)
-          const I = (rLen * rLen + 1100) * (isIron ? 1.35 : 1.0);
-          let alpha = (-rx * g * (isIron ? 1.55 : 1.05)) / I;
-          // Break perfectly vertical/horizontal dead-center equilibrium gently
-          if (Math.abs(rx) < 2 && Math.abs(p.omega) < 0.08 && ry > 0) alpha += 1.4;
-          p.omega = (p.omega + alpha * dt) * Math.pow(0.42, dt);
-          p.rot += p.omega * dt;
+        const pxW = cwx - pivotX, pyW = cwy - pivotY;
+        const J = pxW * ny - pyW * nx; // d(contact . n)/dTheta
+        if (Math.abs(J) > 1.5) {
+          const dTheta = Math.max(-0.08, Math.min(0.08, (pen / J) * 0.80));
+          p.rot += dTheta;
           const nc = Math.cos(p.rot), ns = Math.sin(p.rot);
           p.x = pivotX - (pin.lx * nc - pin.ly * ns);
           p.y = pivotY - (pin.lx * ns + pin.ly * nc);
-        } else {
-          // Pinned directly at center of mass: gentle damped settle
-          p.omega *= Math.pow(0.25, dt);
-          p.rot += p.omega * dt;
+
+          const vn = p.omega * J;
+          if (vn < 0) {
+            const e = (-vn > 55) ? 0.12 : 0.0;
+            p.omega = (-e * vn) / J;
+            if (Math.abs(p.omega) < 0.05) p.omega = 0;
+            if (-vn > 55) AudioFX.clack(Math.min(1, -vn / 300), isIron);
+          }
         }
-      } else {
-        // 0 bolts — free-falling tumbling rigid plank!
-        p.vy -= g * (isIron ? 1.25 : 1.0) * dt;
-        p.x += p.vx * dt;
-        p.y += p.vy * dt;
-        p.rot += p.omega * dt;
-        if (Math.abs(p.x) > 195) { p.x = Math.sign(p.x) * 195; p.vx *= -0.3; }
-        if (p.y < -275) onPlankCleared(p);
+      }
+    }
+  }
+
+  let lastTS = performance.now();
+  function stepPhysics(dt) {
+    const g = 620;
+    const SUBSTEPS = 8;
+    const sdt = dt / SUBSTEPS;
+
+    refreshBoltColliders(false);
+
+    for (let step = 0; step < SUBSTEPS; step++) {
+      for (const p of planks) {
+        if (p.cleared) continue;
+        const pins = getPinsForPlank(p.id);
+        const isIron = !!MATERIALS[p.spec.material].metal;
+
+        if (pins.length >= 2) {
+          p.vx = 0; p.vy = 0; p.omega = 0;
+        } else if (pins.length === 1) {
+          const pin = pins[0];
+          const pivotX = pin.hole.x, pivotY = pin.hole.y;
+          const c = Math.cos(p.rot), s = Math.sin(p.rot);
+          const rx = -(pin.lx * c - pin.ly * s);
+          const ry = -(pin.lx * s + pin.ly * c);
+          const rLen = Math.hypot(rx, ry);
+          if (rLen > 1.5) {
+            const I = (rLen * rLen + 1100) * (isIron ? 1.35 : 1.0);
+            let alpha = (-rx * g * (isIron ? 1.55 : 1.05)) / I;
+            if (Math.abs(rx) < 2 && Math.abs(p.omega) < 0.08 && ry > 0) alpha += 1.4;
+            p.omega = (p.omega + alpha * sdt) * Math.pow(0.42, sdt);
+            p.rot += p.omega * sdt;
+            const nc = Math.cos(p.rot), ns = Math.sin(p.rot);
+            p.x = pivotX - (pin.lx * nc - pin.ly * ns);
+            p.y = pivotY - (pin.lx * ns + pin.ly * nc);
+          } else {
+            p.omega *= Math.pow(0.25, sdt);
+            p.rot += p.omega * sdt;
+          }
+        } else {
+          // Free-falling rigid plank
+          p.vy -= g * (isIron ? 1.25 : 1.0) * sdt;
+          p.vx *= Math.pow(0.84, sdt);
+          p.vy *= Math.pow(0.92, sdt);
+          p.omega *= Math.pow(0.68, sdt);
+          p.x += p.vx * sdt;
+          p.y += p.vy * sdt;
+          p.rot += p.omega * sdt;
+          // Open-bottom side guide walls
+          if (Math.abs(p.x) > 195) { p.x = Math.sign(p.x) * 195; p.vx *= -0.25; }
+        }
+
+        // Solid Bolt-vs-Plank Collisions (2 iterations per substep -> zero pass-through!)
+        if (pins.length < 2) {
+          for (let it = 0; it < 2; it++) {
+            for (const b of bolts) {
+              if (!b.extracted && b.colliders.has(p.id)) {
+                resolvePlankVsBolt(p, b, pins);
+              }
+            }
+          }
+        }
+
+        if (p.y < -275 && !p.cleared) {
+          onPlankCleared(p);
+        }
       }
     }
 
-    // Smooth bolt glide & lift interpolation
+    // Smooth bolt visual glide & lift
     for (const b of bolts) {
       if (b.extracted) continue;
       b.x += (b.tx - b.x) * Math.min(1, dt * 20);
@@ -666,15 +861,12 @@
       if (selectedBoltId === b.id) b.spin -= dt * 3.2;
     }
 
-    // Particles
     for (let i = particles.length - 1; i >= 0; i--) {
       const pt = particles[i];
-      pt.vy -= 260 * dt;
-      pt.x += pt.vx * dt; pt.y += pt.vy * dt;
+      pt.vy -= 260 * dt; pt.x += pt.vx * dt; pt.y += pt.vy * dt;
       pt.rot += 4 * dt; pt.life -= dt * 2.1;
       if (pt.life <= 0) particles.splice(i, 1);
     }
-    // Flying unlock keys
     for (let i = flyingKeys.length - 1; i >= 0; i--) {
       const fk = flyingKeys[i];
       fk.t += dt * 2.4;
@@ -684,10 +876,8 @@
         flyingKeys.splice(i, 1);
       }
     }
-    // Ripples
     for (let i = ripples.length - 1; i >= 0; i--) {
-      ripples[i].r += dt * 60;
-      ripples[i].life -= dt * 3.2;
+      ripples[i].r += dt * 60; ripples[i].life -= dt * 3.2;
       if (ripples[i].life <= 0) ripples.splice(i, 1);
     }
   }
@@ -1018,7 +1208,8 @@
       hintPair = null;
       const oldH = holes.find(h => h.id === b.holeId);
       if (oldH) oldH.boltId = null;
-      b.extracted = true; b.pins = [];
+      b.extracted = true; b.pins = []; b.colliders.clear();
+      refreshBoltColliders(false);
       spawnParticles(b.x, b.y, '#F5C95A', 16);
       boosters.extract--; boostersUsed++; activeMode = 'normal';
       AudioFX.extract(); setStatus('Brass bolt extracted!');
@@ -1063,10 +1254,11 @@
         hintPair = null;
         const oldH = holes.find(x => x.id === b.holeId);
         if (oldH) oldH.boltId = null;
-        b.pins = [];
+        b.pins = []; b.colliders.clear();
         b.holeId = h.id; h.boltId = b.id;
         b.tx = h.x; b.ty = h.y;
         attachPinsForBolt(b);
+        refreshBoltColliders(false);
         selectedBoltId = null;
         moves++;
         AudioFX.screwIn();
