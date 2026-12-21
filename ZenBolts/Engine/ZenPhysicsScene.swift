@@ -389,7 +389,7 @@ final class ZenPhysicsScene: SKScene, SKPhysicsContactDelegate {
         node.anchorPoint = anchor
         node.position = position
         node.zRotation = rotation
-        node.zPosition = CGFloat(spec.zLayer * 10 + 10)
+        node.zPosition = CGFloat(spec.zLayer * 8 + 10)
         node.name = "plank:\(spec.id)"
 
         let body: SKPhysicsBody
@@ -1505,7 +1505,8 @@ final class ZenPhysicsScene: SKScene, SKPhysicsContactDelegate {
         guard !alivePlanks.isEmpty else { return false }
         // If any plank has 0 pins and is currently moving/falling, wait before declaring deadlock
         for p in alivePlanks {
-            if let v = p.node.physicsBody?.velocity, hypot(v.dx, v.dy) > 18.0 {
+            if let body = p.node.physicsBody,
+               hypot(body.velocity.dx, body.velocity.dy) > 18.0 || abs(body.angularVelocity) > 0.12 {
                 return false
             }
         }
