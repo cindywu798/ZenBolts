@@ -990,6 +990,30 @@ final class ZenPhysicsScene: SKScene, SKPhysicsContactDelegate {
             emitHUD()
         }
 
+        // Natural wood asymmetry: prevent an unpinned plank from balancing indefinitely on ONE single pinhead
+        // (2+ bolts below still hold the plank 100% solidly!).
+        for plank in planks.values where !plank.isCleared {
+            guard let body = plank.node.physicsBody,
+                  remainingPinCount(forPlankId: plank.spec.id) == 0,
+                  abs(body.velocity.dy) < 20,
+                  abs(body.angularVelocity) < 0.14 else { continue }
+            var supportCount = 0
+            var lastSupX: CGFloat = 0
+            for bolt in bolts.values where !bolt.isExtracted && bolt.collidingPlankIds.contains(plank.spec.id) {
+                let pegPos = bolt.pegNode.position
+                if pegPos.y < plank.node.position.y + 4 && distanceFromPlankOBB(plank, toWorldPoint: pegPos) <= ZenPhysicsScene.boltColliderRadius + 4.5 {
+                    supportCount += 1
+                    lastSupX = pegPos.x
+                }
+            }
+            if supportCount == 1 && abs(lastSupX - plank.node.position.x) < 22 {
+                let dir: CGFloat = (lastSupX <= plank.node.position.x) ? 1.0 : -1.0
+                body.isResting = false
+                body.applyAngularImpulse(dir * 0.0024)
+                body.applyImpulse(CGVector(dx: dir * 0.35, dy: -0.15))
+            }
+        }
+
         if selectedBoltId != nil && (currentTime - lastHighlightRefresh) > 0.12 {
             lastHighlightRefresh = currentTime
             refreshOpenHoleHighlights()
